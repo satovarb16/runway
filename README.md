@@ -14,6 +14,10 @@ resume you sent."
 
 ### Option A: Claude Code plugin (recommended — two commands)
 
+**Requires [`uv`](https://docs.astral.sh/uv/getting-started/installation/)** — the plugin
+starts the server with `uvx`. Without it the server fails to start, silently. Check with
+`uvx --version`; install with `pip install uv` if it's missing.
+
 ```
 /plugin marketplace add satovarb16/runway
 /plugin install runway@satovarb
@@ -101,6 +105,12 @@ never a stored, staleness-prone verdict. See [Work authorization](#step-0b-requi
 below.
 <!-- historical:end -->
 
+### If Runway doesn't respond
+
+Run `/mcp` in Claude Code. If `runway` shows as failed, the usual cause is a missing `uv`
+(see above): install it and restart Claude Code. The first start after installing or
+updating downloads the server, which can take a few seconds.
+
 ## Step 0 (required): save your resume
 
 **Do this once before anything else.** `analyze_job` needs a stored resume — without one
@@ -120,9 +130,12 @@ id>`, `job_id=<the id save_job_analysis returned for that job>`) without touchin
 `analyze_job` never scores a job against a resume already rewritten for that same job,
 since that would just be scoring the resume against itself.
 
-**Your "general" resume is the most recent version with no `job_id`** — not
+**Your "general" resume is the most recent version saved without a `job_id`** — not
 necessarily the first one. Those are the same thing until you update your CV, and
-different afterwards.
+different afterwards. Whether a version is general or tailored is fixed when it's saved,
+so deleting a job never turns its tailored resume into your general one. To score against
+an older general version, ask Claude to pin it (`set_general_resume`); saving a new
+general version clears the pin.
 
 Updated your CV? Save it as a new version with `parent_id` set to any existing version's
 id and **no `job_id`**. It becomes your general resume by being the most recent
@@ -292,6 +305,7 @@ the server only persists what Claude gives it.
 | `get_resume_version` | Working — retrieves a resume version by id or `"latest"` |
 | `list_resume_versions` | Working — lists saved resume versions, newest first |
 | `set_work_authorization` | Working — declares the countries you may legally work in |
+| `set_general_resume` | Working — pins which general resume jobs are scored against |
 
 ## Tools
 
@@ -435,6 +449,17 @@ Lists saved resume versions **newest first**, as summaries — no `content` fiel
 versions doesn't dump 20 full resumes into context. Call `get_resume_version` once you know
 which id you want. Filter to versions tailored for one job with `job_id` (the id
 `save_job_analysis` returned for that job).
+
+### `set_general_resume(id: str | None) -> SetGeneralResumeResult`
+
+Chooses which saved general resume `analyze_job` scores jobs against. Without a pin, the
+newest general version is used; saving a new general version clears the pin, so "I updated
+my CV" always takes effect. Only general versions can be pinned (`error="not_general"`
+otherwise): to score against a tailored version, save its text as a new general version.
+`id=None` clears the pin.
+
+If you used `delete_job` on 0.4.0, a resume tailored for the deleted job may have become your
+general resume. Check which one `analyze_job` names, and pin the right one if it's wrong.
 
 ### `set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult`
 
