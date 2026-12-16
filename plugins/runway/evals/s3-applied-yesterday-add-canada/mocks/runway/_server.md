@@ -1,6 +1,6 @@
 ---
 type: agent
-tools: [analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization]
+tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization]
 abort_when: Never. Return errors as the real server would.
 ---
 

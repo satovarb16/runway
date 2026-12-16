@@ -48,6 +48,7 @@ from tools.resumes import (
     save_resume_version,
     set_general_resume,
 )
+from tools.status import runway_status
 from tools.work_auth import set_work_authorization
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -78,6 +79,7 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "list_resume_versions": list_resume_versions,
     "set_work_authorization": set_work_authorization,
     "set_general_resume": set_general_resume,
+    "runway_status": runway_status,
 }
 
 

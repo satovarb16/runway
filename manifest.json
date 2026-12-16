@@ -37,6 +37,10 @@
   },
   "tools": [
     {
+      "name": "runway_status",
+      "description": "Whether Runway is set up, what it holds (counts, general resume, declared countries) and its settings. Read-only."
+    },
+    {
       "name": "analyze_job",
       "description": "Loads your general resume and a scoring guide for a job you are evaluating. Claude scores the match against the job posting text in the conversation and applies the APPLY/CONSIDER/SKIP rules; the server does not fetch postings or score."
     },
