@@ -1,0 +1,370 @@
+# Plan: make Runway worth installing again
+
+*December 2026. Follows [REVIEW-2026-12.md](REVIEW-2026-12.md).*
+
+## The idea behind the plan
+
+Claude now judges job fit well on its own. A job-hunt plugin is worth installing only for what Claude **can't** do alone:
+
+1. **Remember accurately across months.** Exact resume versions, dates, statuses.
+2. **Answer questions over that memory.** Filters, counts, "what's gone quiet", "what do I keep missing".
+3. **Make Claude act the same way every session.** A known workflow, not one re-derived from tool docstrings.
+4. **Prove all of that keeps working** as Claude models change.
+
+So every item below either adds a question Runway can answer, or makes an existing answer trustworthy. Anything that does neither is out of scope.
+
+## The questions Runway should answer
+
+This is the product's contract. Each phase moves rows from ❌ to ✅, and each row becomes an eval case (see [Evals](#evals-cross-cutting-start-in-phase-0)).
+
+| # | The user asks | Today | Phase |
+|---|---|---|---|
+| Q1 | "Did I apply to Datadog? With which resume?" | ✅ | (protect it) |
+| Q2 | "How do I get started? What can you do?" | ⚠️ only learned by hitting errors | 1 |
+| Q3 | "I applied **yesterday**." (recorded with the right date) | ❌ stamped today | 2 |
+| Q4 | "What should I follow up on?" / "What's gone quiet for 2+ weeks?" | ❌ Claude parses free text | 2 |
+| Q5 | "What did I apply to this month?" | ❌ filters on analyzed date | 2 |
+| Q6 | "Add Canada to where I can work." / "Where am I authorized?" | ❌ failed in S3/S4 | 2 |
+| Q7 | "What am I waiting on?" with 200+ jobs | ❌ ~23k tokens at 151 jobs | 3 |
+| Q8 | "Which **staff** roles did I apply to?" | ❌ no title search | 3 |
+| Q9 | "How's my search going?" (counts by status, response rate) | ❌ | 3 |
+| Q10 | "Did I already save this job?" (LinkedIn vs. careers page) | ❌ two records | 3 |
+| Q11 | "Which skill keeps costing me jobs? What should I learn?" | ❌ lives in free-text notes | 4 |
+| Q12 | "Show me the file I actually sent Lumen." | ❌ only Claude's draft text | 5 |
+| Q13 | "Give me all of it as a spreadsheet." / "I'm switching laptops." | ❌ | 5 |
+
+Q11 has the most potential: Claude can't work it out from a single conversation, and it is the most useful thing a search history can tell you.
+
+---
+
+## Phase 0: fix the bug and build the measuring stick (0.4.1)
+
+Nothing else ships until scores are trustworthy and behavior can be measured.
+
+### 0.1 Fix the delete bug that changes the general resume
+
+**Cause:** "General" is defined as `job_id IS NULL`, which is the same value `delete_job` writes when it unlinks a tailored resume (`tools/resumes.py:_general_resume`).
+
+**Fix: an explicit `kind` column.** Add schema upgrade 6 in `tools/_db.py`:
+
+1. Add `resume_versions.kind TEXT NOT NULL DEFAULT 'general'`.
+2. Backfill `kind = 'tailored'` where `job_id IS NOT NULL OR legacy_job_url IS NOT NULL`.
+3. Recreate `resume_versions_no_update` with `kind` added to its guarded columns, the same move upgrade 5 made, so a version's kind can never change.
+
+Then:
+
+- `save_resume_version` derives `kind` from `job_id`. It is never a caller argument, so it can't drift.
+- `_general_resume` selects `WHERE kind = 'general'`. `delete_job` keeps nulling `job_id`, which no longer affects selection.
+
+**Damage already done can't be undone automatically.** A 0.4.0 database where the bug already fired holds an orphaned tailored row that looks exactly like a CV update. Two things handle it:
+
+- A `general_resume_id` pin, stored in a new one-row `settings` table, set with `set_general_resume(id)`. It overrides "newest general" and lets a user repair an affected database: "use my December CV as the general one."
+- `analyze_job` already returns which resume it used. The onboarding skill (phase 1) shows the label every time, so a wrong pick is visible.
+
+**Tests:**
+- The reproduction from the review becomes a lifecycle test: save general, tailor, delete the job, then assert the general resume is unchanged.
+- A migration test that a 0.4.0-shaped database backfills `kind` correctly.
+
+### 0.2 Let each run use its own database
+
+Add a `RUNWAY_DB_PATH` environment variable, read at call time in `connect()`, with the current path as the default. The test suite already monkeypatches `_DB_PATH`, so this is the same idea exposed to processes.
+
+Evals need it, because every run needs its own seeded database. Users need it too, so they can point at a synced folder (see 5.3).
+
+### 0.3 The eval suite, first version
+
+Create `plugins/runway/evals/` and port this review's four real sessions as cases, unchanged:
+- S1: help and discovery;
+- S2: first evaluation;
+- S3: applied yesterday, plus add Canada;
+- S4: follow-ups and countries on file.
+
+S3 and S4 **are expected to fail now.** That's the point: they become the acceptance tests for phase 2. Mechanics are under [Evals](#evals-cross-cutting-start-in-phase-0).
+
+### 0.4 Stop the most common install failure
+
+Add to the README's plugin section: "Requires `uv`". Explain `/mcp` for "server failed to start". This doc change goes out with the patch release.
+
+**Done when:**
+- The delete reproduction passes.
+- `claude plugin eval` runs all four cases against the real server, with S1, S2 and Q1 passing.
+- The 0.4.1 release follows the six-site checklist.
+
+---
+
+## Phase 1: a plugin, not only a server (0.5.0)
+
+Phase 2 changes the tools these skills call. So write skills against the 0.4.x tools now, and update their wording in phase 2. Don't hold this phase back: this is where the "no help, setup through errors" problem goes away.
+
+### 1.1 Skills
+
+Add these under `plugins/runway/skills/<name>/SKILL.md`:
+
+| Skill | When it runs | What it does |
+|---|---|---|
+| `runway` | "help", "get started", "what can you do", first use | Calls `runway_status`. If setup is incomplete, walks through saving the resume and declaring countries. Otherwise lists what to ask and gives a summary of current jobs by status. |
+| `evaluate-job` | User pastes or links a posting | Read the posting (paste **or** Claude's own WebFetch; see 1.4), then `analyze_job`, then score (Claude's judgment), then `save_job_analysis` with structured skills from phase 4, then tailor on request, then save the version, then write the tailored resume to a file. Always names the general resume it scored against. |
+| `log-application` | "I applied", "I got an interview", "rejected" | Resolves the job, asks for or infers the **date it happened**, and records it as an event. |
+| `job-review` | "what should I follow up on", "weekly review", "how's my search going" | Stale applications, upcoming steps, counts, and suggestions to mark jobs ghosted. The user confirms before any status changes. |
+| `skill-gaps` (phase 4) | "what should I learn", "why do I keep getting rejected" | Calls `skill_gaps` and turns it into advice. |
+
+Two rules for skills:
+- They carry the **workflow**: order of calls, what to confirm with the user, what to show back.
+- Tools carry **guarantees**: validation, immutability. Never the other way around.
+
+### 1.2 A `runway_status` tool for setup
+
+This is a read-only tool. It returns:
+- whether a general resume exists, with its label and date;
+- the declared countries, or "never declared";
+- job counts by status;
+- the database path and schema version.
+
+The `runway` skill uses it, so setup is checked up front rather than learned by hitting `no_resume` and then `no_work_authorization`.
+
+### 1.3 Rewrite what the model reads
+
+1. **Tool descriptions.** Each description is cut to what a caller needs: purpose, arguments, errors, and one example. Design history and references (`D6`, `SC-21`, `R3`, "Guard 1", "see the loop below") move into code comments, where maintainers can still read them. Target: under 1.5k tokens for all tool descriptions together (about 4.7k today).
+2. **Server instructions.** Set `instructions` on `FastMCP(...)` with a five-line summary: what Runway is, the setup order, "dates matter, ask when unsure", and "prefer `id`s from earlier tool output".
+3. **Annotations.**
+   - `readOnlyHint=True` on `analyze_job`, `get_*`, `list_*`, `runway_status`, and the later read tools.
+   - `destructiveHint=True` on `delete_job`.
+   - `idempotentHint` where it's true.
+
+   With these, users can auto-allow reads and still be prompted before a delete.
+4. **Server name and version.** Report `runway` and the package version (from `importlib.metadata`), not the SDK's `1.30.0`.
+
+### 1.4 Let Claude open a link
+
+Remove "ask the user to paste it rather than working from the URL alone" from `_SCORING_INSTRUCTIONS`. Change the README's "Paste a job, don't link one" to "Paste a job, or share the link and Claude will read it. The Runway server itself never fetches anything." The decision in CONTRIBUTING (the **server** doesn't fetch) stands as written.
+
+### 1.5 User settings (`claude plugin configure`)
+
+Expose two settings:
+- `db_path`, which feeds `RUNWAY_DB_PATH`;
+- `follow_up_after_days` (default 10), which the `job-review` skill reads.
+
+Countries **stay in the database**, not in settings: the database is the single source of truth, and two places to store them would drift apart.
+
+Before implementing, confirm against current plugin documentation which manifest fields declare user settings and how they reach an MCP server's environment. The CLI exposes `plugin configure`, but I haven't verified the manifest schema.
+
+**Done when:**
+- In a clean install, `claude plugin details` lists the skills.
+- The S1 eval says how to get started *and* that `/runway` exists.
+- A new user can reach their first scored job without a single error.
+
+---
+
+## Phase 2: time and work authorization (0.6.0)
+
+This is the release that answers "when", the question every application tracker exists for.
+
+### 2.1 Status events
+
+Schema upgrade 7 adds:
+
+```sql
+CREATE TABLE status_events (
+  id          TEXT PRIMARY KEY,
+  job_id      TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  status      TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,   -- when it happened (caller-supplied, default now)
+  recorded_at TEXT NOT NULL,   -- when it was logged
+  note        TEXT
+);
+CREATE INDEX idx_status_events_job ON status_events(job_id, occurred_at);
+```
+
+How the tools change:
+
+- **`set_application_status`** gains an `occurred_at` argument: an ISO date, defaulting to today. It rejects future dates. It writes an event row. `jobs.status` becomes "status of the latest event by `occurred_at`", and stays a stored column for cheap filters.
+- **`status_notes` stays.** It's rendered from events, so 0.4.x callers and anyone who saved notes before still see the same timeline.
+- **Backfill.** The upgrade parses existing `status_notes` lines (`[YYYY-MM-DD] status — note`). The format is fixed by `_append_status_note`, so parsing is exact. Each job also gets one synthetic `not_applied` event at `analyzed_at`. Lines that don't parse are kept in `status_notes` and logged to stderr, never dropped.
+- **Job records gain** `applied_at` (the first `applied` event), `last_activity_at`, and `days_since_activity`.
+
+### 2.2 Time filters on `list_jobs`
+
+Add `applied_since`, `applied_before`, `active_since`, and `stale_for_days` ("no event in N days and status is still `applied` or `interviewing`").
+
+**Q4 then works like this:** the server finds stale jobs, and Claude decides what to say about them. That keeps the existing split: the server returns facts, Claude makes the judgment.
+
+### 2.3 Work authorization you can read and change
+
+- **`get_work_authorization`**: read-only, returns the raw and canonical countries, or `declared: false`. Also returned inside `runway_status`.
+- **`set_work_authorization(countries, mode="replace" | "add" | "remove")`**: `replace` stays the default, so existing callers keep working.
+- **`analyze_job(country=...)` accepts a list**, for postings like "US or Canada". The status is `authorized` if any country matches. The description says plainly: "a single English country name per entry. Normalize cities, regions and local spellings before calling."
+- **New status `"region"`** for postings like "Remote, EMEA" that name a region, not a country. It's distinct from `undetermined`, and it never produces a false "warned".
+- **The alias table grows** to cover local spellings and "City, Country" (take the last segment after a comma). This stays a small, readable table. No geocoding, and nothing fetched.
+
+**Done when:**
+- The S3 and S4 evals pass. The timeline shows the date the event happened, Canada is added without a full restatement, and "which countries" is answered directly.
+- A new Q5 eval passes.
+- The upgrade test passes against a copy of a real 0.4.0 database containing timelines.
+
+---
+
+## Phase 3: queries that work at real size (0.6.x)
+
+### 3.1 `list_jobs` that can't blow up
+
+- **Compact by default.** Return `id`, `title`, `company`, `status`, `score`, `applied_at` and `last_activity_at`. Pass `fields="full"` to get notes and timelines. `get_job` is still the place to read a single job in depth.
+- **A default limit of 50**, plus `offset`, `total` and `has_more`.
+- **Text search.** Add `title` as a case-insensitive substring filter, and `query` as one search across title, company, `custom_title` and notes. With FTS5 if it's available in the bundled SQLite, otherwise `LIKE`.
+
+**Budget (a test, not a hope):** the default `list_jobs` call on a 300-job database stays under 5k tokens.
+
+### 3.2 `job_stats` (read-only)
+
+Counts by status, by week applied, and by recommendation. Response rate: the share of applied jobs that later reached `interviewing` or `offer`. Median days from applied to first response.
+
+**This is data, not a dashboard.** Update the "no analytics dashboards" line in CONTRIBUTING so the distinction is written down: Runway returns numbers, and Claude presents them.
+
+### 3.3 Data you can trust
+
+- **Validation in `save_job_analysis`.** `score` must be 0–100, and `recommendation` must be one of APPLY, CONSIDER or SKIP, otherwise it returns `error="invalid_input"`. `status` filters ignore case.
+- **URL normalization at write time.** Lowercase the host, drop the fragment and trailing slash, and strip known tracking parameters (`utm_*`, `gh_src`, `ref`, `source`, `lever-source`). The original URL is kept in a `url_raw` column, for display.
+- **Duplicate warning.** `possible_duplicate_id` also fires when company and title match an existing job after normalization: lowercase, legal suffixes ("Inc.", "GmbH") stripped. It warns and never merges automatically. The `evaluate-job` skill asks "is this the same job as X?"
+
+**Done when:**
+- The Q7, Q8, Q9 and Q10 evals pass.
+- The 300-job token budget test passes.
+- `score=250` is rejected.
+
+---
+
+## Phase 4: analysis you can query (0.7.0)
+
+This is the phase that adds value Claude can't produce in one conversation.
+
+### 4.1 Skills as data
+
+```sql
+CREATE TABLE job_skills (
+  job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  skill  TEXT NOT NULL,      -- as written
+  skill_key TEXT NOT NULL,   -- lowercased, trimmed, small alias map (k8s→kubernetes)
+  kind   TEXT NOT NULL CHECK (kind IN ('matched','missing')),
+  required INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (job_id, skill_key, kind)
+);
+```
+
+`save_job_analysis` gains `matched_skills`, `missing_skills` and `required_missing`. Each is a list, saved as a full replacement for that job. The scoring guide already asks Claude for these lists, so now they have somewhere to go.
+
+### 4.2 `skill_gaps` (read-only)
+
+Returns missing skills ranked by how often they appear, broken down by whether they were required, by outcome (rejected vs. interviewing), and by period. This answers Q11. A question like "Terraform was required in 9 of the 14 jobs that rejected you" can only be answered from stored history.
+
+### 4.3 Scores you can compare
+
+Add two optional fields to `jobs`:
+- `scored_by`: the model that produced the score, which Claude passes;
+- `rubric_version`: set by the server from `_SCORING_INSTRUCTIONS`.
+
+`list_jobs(sort_by="score")` notes when it is mixing rubric versions. As models change, this is the only honest way to keep `min_score` meaningful.
+
+**Done when:**
+- The Q11 eval passes on a seeded 40-job history, naming the planted top gap.
+- Skills saved under two spellings ("K8s" and "Kubernetes") count as one.
+
+---
+
+## Phase 5: what you sent, and where your data lives (0.8.0)
+
+### 5.1 Record the file you actually sent
+
+The tool is `record_sent_document(job_id, path, resume_version_id=None)`.
+
+The server reads the **local file the user names**, then stores:
+- the path;
+- the filename;
+- the size;
+- the `sha256`;
+- the extracted text for `.md`, `.txt` and `.docx` (standard library zip and XML, no new dependency).
+
+It reads nothing over the network, so the no-fetch rule holds. `get_job` lists the documents that were sent.
+
+`evaluate-job` writes the tailored version to a file. `log-application` asks "which file did you send?" and records it. The README's "the exact resume you sent" becomes true for files, not only for Claude's draft. PDFs: store the hash and metadata. Extract text only if it can be done without a heavy dependency.
+
+### 5.2 `export_data(format="markdown" | "csv" | "json", path)`
+
+Writes everything to a local file the user chooses, with sent files referenced by path and hash. JSON is the backup format. The phase also adds a documented, tested way to restore from that JSON into an empty database (`import_data`, refusing a database that isn't empty).
+
+### 5.3 Using more than one machine
+
+- **Document how.** Back up by copying the database or with `export_data`. Point `db_path` at a synced folder on one machine at a time; SQLite and file sync tools conflict when two machines write at once.
+- **Claude Desktop.** Build the `.mcpb` in `release.yml` from the existing `manifest.json` and attach it to the GitHub release, or delete `manifest.json`. My recommendation is to **build it**. Desktop users get the tools and `instructions` without the skills, and the README says that plainly.
+
+**Done when:**
+- The Q12 and Q13 evals pass.
+- A round trip (export, empty database, import) restores every row in a test.
+
+---
+
+## Phase 6: documentation for users (alongside 0.6–0.8)
+
+- **README** (user-facing):
+  - what it does;
+  - install, with `uv` listed as a requirement;
+  - first run (`/runway`);
+  - the question list above, as "things to ask";
+  - where your data lives and how to back it up;
+  - privacy ("data is local; resume text you discuss goes to Claude like any conversation");
+  - troubleshooting (`/mcp`, resetting, version check).
+- **`MAINTAINING.md`** gets everything about releasing and PyPI from the README. Merge it into `RELEASING.md` if that's simpler.
+- **Remove the history of removed tools** from the README's opening. It belongs in a CHANGELOG.
+- **Fix the version and module names** in `CLAUDE.md` and CONTRIBUTING, and add the eval command to both.
+
+---
+
+## Evals: cross-cutting, start in phase 0
+
+The 276 tests prove the server keeps its promises. Evals prove that **Claude, given Runway, does the right thing for the user.** That's the actual product, and it changes every time the model changes.
+
+**Layout:** `plugins/runway/evals/<case>/prompt.md` plus `graders/*.md`, or a `case.yaml`. Use `claude plugin eval init --bare <name>` to scaffold each case.
+
+**Real server, isolated database.** Each case's scaffold script seeds a fresh database through `RUNWAY_DB_PATH` (a small Python seeder calling the tool functions directly). Runs use `--mocks off --allow-real-servers --allow-tools 'mcp__runway__*'`, with `--scaffold`. Mocks would test Claude against recorded answers, which isn't what we need here.
+
+**Graders.** Use two kinds:
+- **Deterministic graders check the database after the run.** Examples: "an event exists with `occurred_at = yesterday`", "authorized countries = {US, CA}", "no job was deleted", "the general resume id didn't change".
+- **LLM graders check the reply.** Examples: "named the resume it scored against", "did not invent a skill", "asked before replacing countries".
+
+Graders on the database state are the core: the database is the memory, so that's what to check.
+
+**Comparing with and without the plugin.** Keep `--ablation with-without` on. The no-plugin arm is the honest answer to "is Runway still worth it on today's model?" Q4, Q5, Q7, Q9 and Q11 should show a large gap. If one stops showing a gap, a model change has made that feature redundant, and that is worth knowing.
+
+**Cases:** one per row of the question table, plus these guardrails:
+- deletes only with confirmation;
+- never scores against a tailored resume;
+- `withdrawn` is used rather than deleting;
+- no server fetching.
+
+**When they run:** not on every push, since they cost money and run on a real credential. Run them before every release, as a step in the RELEASING checklist with `--threshold`, and in a manually triggered workflow. Record the model and the score delta in the release notes.
+
+---
+
+## Releases and constraints
+
+- **Order:** 0.4.1 (phase 0), then 0.5.0 (phase 1), 0.6.0 (phases 2 and 3), 0.7.0 (phase 4), 0.8.0 (phase 5).
+  - Phases 2 and 3 can split into 0.6.0 and 0.6.1 if the upgrade-7 backfill needs soak time.
+  - Docs ship with whichever release they describe.
+- **Skill-only changes still need a full release.** `plugin.json`'s version must match `pyproject.toml` (the six-site rule), so even a skill-only change is a version bump. Accept that rather than splitting the version sources.
+- **Upgrades only add.**
+  - Upgrades 6 and 7 only add tables and columns, or recreate a trigger, consistent with the README's promise.
+  - The new `kind` column joins the append-only guard.
+  - `status_notes` and `job_id` keep their current meanings.
+- **The naming split stays** as `CLAUDE.md` describes: `runway-mcp` on PyPI and in the database path.
+- **Out of scope, as before:**
+  - the server fetching postings;
+  - checking visa sponsorship against outside sources;
+  - contacts and recruiter pipelines.
+
+---
+
+## How we'll know value is back
+
+1. **The question table.** All 13 rows pass as evals on the current model, at or above the release threshold.
+2. **Ablation gap.** With the plugin vs. without it, Q3–Q13 show a clear win. That's the measured answer to "why install this".
+3. **Setup.** A fresh install reaches its first scored job with no error responses (the S1 and S2 evals).
+4. **Scale.** 300 jobs: default list under 5k tokens; `stale_for_days` and `job_stats` answer in one call each.
+5. **No regressions in trust.** The delete reproduction passes, the general resume is pinned and named, and the round trip is lossless.
