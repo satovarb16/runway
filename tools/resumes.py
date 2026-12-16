@@ -55,6 +55,7 @@ class ResumeVersion(BaseModel):
     job_id: str | None = None  # FK -> jobs.id; replaces the prior job_url string
     legacy_job_url: str | None = None  # migration-only, never written here
     created_at: str  # ISO-8601 UTC, server-stamped
+    kind: str = "general"  # "general" | "tailored", fixed at save time
 
 
 class SaveResumeVersionResult(BaseModel):
@@ -65,6 +66,7 @@ class SaveResumeVersionResult(BaseModel):
     label: str | None = None
     parent_id: str | None = None
     job_id: str | None = None
+    kind: str | None = None
     error: str | None = (
         # "invalid_parent" | "parent_not_found" | "job_not_found"
         # | "invalid_input" | "write_error" | "corrupt"
@@ -90,6 +92,7 @@ class ResumeVersionSummary(BaseModel):
     parent_id: str | None
     job_id: str | None
     created_at: str
+    kind: str = "general"
 
 
 class ListResumeVersionsResult(BaseModel):
@@ -115,7 +118,12 @@ def _general_resume(
 ) -> ResumeVersion | None:
     """Select the GENERAL (non-job-tailored) resume for analyze_job (design D6).
 
-    "General" means job_id IS NULL AND legacy_job_url IS NULL — the second
+    Order: a version the user pinned with set_general_resume, then the
+    newest version saved as kind='general'. `kind` is fixed when a version
+    is saved — never derived from job_id, which delete_job sets to NULL when
+    it unlinks a tailored version (the 0.4.0 bug this replaced).
+
+    Historically, "general" meant job_id IS NULL AND legacy_job_url IS NULL — the second
     condition is what keeps a migration-orphaned resume (job_url matched no
     saved job at migration time) from being silently promoted to the
     scoring baseline for every future job (SC-46). Among general candidates,
@@ -144,15 +152,22 @@ def _general_resume(
         The selected ResumeVersion, or None when nothing usable exists.
     """
     with nullcontext(conn) if conn is not None else connect() as c:
+        pinned = _pinned_general_id(c)
+        if pinned is not None:
+            row = c.execute(
+                "SELECT * FROM resume_versions WHERE id = ? AND kind = 'general'",
+                (pinned,),
+            ).fetchone()
+            if row is not None:
+                return _row_to_version(row)
+
         row = c.execute(
-            "SELECT * FROM resume_versions WHERE job_id IS NULL AND "
+            "SELECT * FROM resume_versions WHERE kind = 'general' AND "
             "legacy_job_url IS NULL ORDER BY created_at DESC LIMIT 1"
         ).fetchone()
         if row is not None:
             return _row_to_version(row)
 
-        # One query for both branches: with job_id NULL the first disjunct
-        # is true for every row, which is exactly the unfiltered fallback.
         root_row = c.execute(
             "SELECT * FROM resume_versions WHERE parent_id IS NULL AND "
             "legacy_job_url IS NULL AND (? IS NULL OR job_id IS NULL OR job_id != ?) "
@@ -160,6 +175,16 @@ def _general_resume(
             (job_id, job_id),
         ).fetchone()
         return _row_to_version(root_row) if root_row is not None else None
+
+
+_GENERAL_PIN_KEY = "general_resume_id"
+
+
+def _pinned_general_id(conn: sqlite3.Connection) -> str | None:
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = ?", (_GENERAL_PIN_KEY,)
+    ).fetchone()
+    return row["value"] if row is not None else None
 
 
 # ---------------------------------------------------------------------------
@@ -257,6 +282,7 @@ def save_resume_version(
                     job_id=job_id,
                     legacy_job_url=None,
                     created_at=datetime.now(timezone.utc).isoformat(),
+                    kind="tailored" if job_id is not None else "general",
                 )
             except ValidationError as exc:
                 return SaveResumeVersionResult(
@@ -266,7 +292,8 @@ def save_resume_version(
             try:
                 conn.execute(
                     "INSERT INTO resume_versions (id, label, content, parent_id, "
-                    "job_id, legacy_job_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "job_id, legacy_job_url, created_at, kind) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         record.id,
                         record.label,
@@ -275,8 +302,15 @@ def save_resume_version(
                         record.job_id,
                         record.legacy_job_url,
                         record.created_at,
+                        record.kind,
                     ),
                 )
+                if record.kind == "general":
+                    # A new CV supersedes any pin: "I updated my CV" must
+                    # take effect, never be silently overridden by an old pin.
+                    conn.execute(
+                        "DELETE FROM settings WHERE key = ?", (_GENERAL_PIN_KEY,)
+                    )
             except sqlite3.IntegrityError as exc:
                 return SaveResumeVersionResult(
                     success=False, error="write_error", message=str(exc)
@@ -288,6 +322,7 @@ def save_resume_version(
                 label=record.label,
                 parent_id=record.parent_id,
                 job_id=record.job_id,
+                kind=record.kind,
             )
     except ValueError as exc:
         return SaveResumeVersionResult(success=False, error="corrupt", message=str(exc))
@@ -370,7 +405,7 @@ def list_resume_versions(
     # linked-version query already fixes. This builds ResumeVersionSummary,
     # which has no `content` field, so SELECT * would read every listed
     # version's full resume text off disk purely to discard it.
-    sql = "SELECT id, label, parent_id, job_id, created_at FROM resume_versions"
+    sql = "SELECT id, label, parent_id, job_id, created_at, kind FROM resume_versions"
     params: list[object] = []
     if job_id is not None:
         sql += " WHERE job_id = ?"
@@ -393,9 +428,82 @@ def list_resume_versions(
             parent_id=r["parent_id"],
             job_id=r["job_id"],
             created_at=r["created_at"],
+            kind=r["kind"],
         )
         for r in rows
     ]
     return ListResumeVersionsResult(
         success=True, versions=summaries, count=len(summaries)
     )
+
+
+class SetGeneralResumeResult(BaseModel):
+    """Return value for set_general_resume."""
+
+    success: bool
+    id: str | None = None
+    label: str | None = None
+    pinned: bool = False
+    error: str | None = None  # "not_found" | "not_general" | "corrupt" | "write_error"
+    message: str | None = None
+
+
+def set_general_resume(id: str | None) -> SetGeneralResumeResult:
+    """Choose which saved resume analyze_job scores jobs against.
+
+    Normally the newest general (untailored) version is used automatically,
+    and saving a new general version clears this choice. Use this to go back
+    to an older general version, or to repair a database where the wrong
+    version is being used. Only general versions can be chosen: to base
+    scoring on a tailored version, save its text as a new general version.
+    Pass id=None to clear the choice. Never raises.
+    """
+    try:
+        with connect(write=True) as conn:
+            if id is None:
+                conn.execute("DELETE FROM settings WHERE key = ?", (_GENERAL_PIN_KEY,))
+                current = _general_resume(conn=conn)
+                return SetGeneralResumeResult(
+                    success=True,
+                    id=current.id if current else None,
+                    label=current.label if current else None,
+                    pinned=False,
+                    message="Cleared. The newest general version is used.",
+                )
+            row = conn.execute(
+                "SELECT id, label, kind FROM resume_versions WHERE id = ?", (id,)
+            ).fetchone()
+            if row is None:
+                return SetGeneralResumeResult(
+                    success=False,
+                    error="not_found",
+                    message=f"No resume version exists with id {id!r}.",
+                )
+            if row["kind"] != "general":
+                return SetGeneralResumeResult(
+                    success=False,
+                    error="not_general",
+                    message=(
+                        f"{row['label']!r} was tailored for a specific job, so "
+                        f"it cannot be the general resume. Save its text as a "
+                        f"new general version instead."
+                    ),
+                )
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (_GENERAL_PIN_KEY, id),
+            )
+            return SetGeneralResumeResult(
+                success=True,
+                id=row["id"],
+                label=row["label"],
+                pinned=True,
+                message=f"Jobs are now scored against {row['label']!r}.",
+            )
+    except ValueError as exc:
+        return SetGeneralResumeResult(success=False, error="corrupt", message=str(exc))
+    except sqlite3.Error as exc:
+        return SetGeneralResumeResult(
+            success=False, error="write_error", message=str(exc)
+        )

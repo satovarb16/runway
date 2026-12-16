@@ -41,6 +41,7 @@ in-memory coercion _backup_once historically guarded.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -56,8 +57,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 # Module-level constants
 # ---------------------------------------------------------------------------
 
-_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
-_SCHEMA_VERSION: int = 5
+_DEFAULT_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
+# Tests monkeypatch this; when it still equals the default, RUNWAY_DB_PATH
+# (set by the plugin's `db_path` user setting) may override it.
+_DB_PATH: Path = _DEFAULT_DB_PATH
+_DB_PATH_ENV = "RUNWAY_DB_PATH"
+_SCHEMA_VERSION: int = 6
 _BUSY_TIMEOUT_MS: int = 10_000
 
 _JOBS_JSON_NAME = "jobs.json"
@@ -136,7 +141,7 @@ _RESUME_CREATED_AT_INDEX = (
 # like `SET job_id=NULL, content='x'` still aborts.
 _RESUME_NO_UPDATE_TRIGGER = (
     "CREATE TRIGGER resume_versions_no_update "
-    "BEFORE UPDATE OF id, label, content, parent_id, legacy_job_url, created_at "
+    "BEFORE UPDATE OF id, label, content, parent_id, legacy_job_url, created_at, kind "
     "ON resume_versions "
     "BEGIN SELECT RAISE(ABORT, 'resume_versions is append-only: versions are "
     "never modified (only job_id may be unlinked, by delete_job)'); END"
@@ -155,6 +160,37 @@ def _add_status_notes_column(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN status_notes TEXT")
 
 
+def _add_resume_kind_column(conn: sqlite3.Connection) -> None:
+    """Add resume_versions.kind and backfill it, before the trigger guards it.
+
+    "General" used to be derived from ``job_id IS NULL`` — the same value
+    delete_job writes when it unlinks a tailored version, which silently
+    promoted that version to the scoring baseline. ``kind`` records what a
+    version was at birth and never changes afterwards. The backfill must run
+    while ``kind`` is still outside the UPDATE trigger's column list; the
+    same upgrade then recreates the trigger with ``kind`` included.
+
+    A tailored version already orphaned by a 0.4.0 delete is
+    indistinguishable from a CV update and stays 'general'; set_general_resume
+    exists so a user can pin the right one.
+    """
+    columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info('resume_versions')")
+    }
+    if "kind" not in columns:
+        conn.execute(
+            "ALTER TABLE resume_versions ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'"
+        )
+    conn.execute(
+        "UPDATE resume_versions SET kind = 'tailored' "
+        "WHERE job_id IS NOT NULL OR legacy_job_url IS NOT NULL"
+    )
+
+
+_SETTINGS_TABLE = (
+    "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+)
+
 # schema version -> steps that carry a database from version-1 to it. A step
 # is either a SQL string or a callable taking the open connection, for the
 # cases SQL alone cannot express idempotently.
@@ -168,6 +204,12 @@ _UPGRADES: dict[int, tuple[_UpgradeStep, ...]] = {
         _add_status_notes_column,
         "DROP TRIGGER IF EXISTS resume_versions_no_update",
         _RESUME_NO_UPDATE_TRIGGER,
+    ),
+    6: (
+        "DROP TRIGGER IF EXISTS resume_versions_no_update",
+        _add_resume_kind_column,
+        _RESUME_NO_UPDATE_TRIGGER,
+        _SETTINGS_TABLE,
     ),
 }
 
@@ -202,7 +244,9 @@ _SCHEMA_STATEMENTS: list[str] = [
         parent_id       TEXT REFERENCES resume_versions(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
         job_id          TEXT REFERENCES jobs(id)           ON DELETE RESTRICT ON UPDATE RESTRICT,
         legacy_job_url  TEXT,
-        created_at      TEXT NOT NULL
+        created_at      TEXT NOT NULL,
+        kind            TEXT NOT NULL DEFAULT 'general'
+                        CHECK (kind IN ('general', 'tailored'))
     )
     """,
     """
@@ -212,6 +256,7 @@ _SCHEMA_STATEMENTS: list[str] = [
         declared_at        TEXT NOT NULL
     )
     """,
+    _SETTINGS_TABLE,
     "CREATE INDEX idx_jobs_status_score ON jobs(status, score DESC)",
     "CREATE INDEX idx_jobs_analyzed_at ON jobs(analyzed_at DESC)",
     "CREATE INDEX idx_resume_versions_job_id ON resume_versions(job_id)",
@@ -512,7 +557,7 @@ def _migrate_legacy_stores(conn: sqlite3.Connection, db_path: Path) -> None:
             unresolved_count += 1
         conn.execute(
             "INSERT INTO resume_versions (id, label, content, parent_id, "
-            "job_id, legacy_job_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "job_id, legacy_job_url, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 version.id,
                 version.label,
@@ -521,6 +566,7 @@ def _migrate_legacy_stores(conn: sqlite3.Connection, db_path: Path) -> None:
                 job_id,
                 legacy_job_url,
                 _normalize_timestamp(version.created_at),
+                "tailored" if version.job_url else "general",
             ),
         )
 
@@ -672,6 +718,40 @@ def _ensure_schema(conn: sqlite3.Connection, db_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def resolve_db_path() -> tuple[Path, str, str | None]:
+    """Decide which database file to use: (path, source, warning).
+
+    Order: a monkeypatched _DB_PATH (tests) > RUNWAY_DB_PATH > the default.
+    RUNWAY_DB_PATH comes from the plugin's `db_path` setting, so it can be
+    empty (setting unset), or the literal placeholder when a host did not
+    substitute it. Both mean "unset". A relative path is refused, because the
+    working directory differs between sessions and would scatter databases.
+    """
+    if _DB_PATH != _DEFAULT_DB_PATH:
+        return _DB_PATH, "override", None
+    raw = os.environ.get(_DB_PATH_ENV, "").strip()
+    if not raw:
+        return _DEFAULT_DB_PATH, "default", None
+    if "${" in raw:
+        return (
+            _DEFAULT_DB_PATH,
+            "default",
+            f"{_DB_PATH_ENV} held an unsubstituted placeholder ({raw!r}); "
+            f"using the default database.",
+        )
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        return (
+            _DEFAULT_DB_PATH,
+            "default",
+            f"{_DB_PATH_ENV} must be an absolute path, got {raw!r}; using the "
+            f"default database.",
+        )
+    if candidate.suffix == "" or candidate.is_dir():
+        candidate = candidate / "runway.db"
+    return candidate, "setting", None
+
+
 @contextmanager
 def connect(
     path: Path | None = None, *, write: bool = False
@@ -707,8 +787,13 @@ def connect(
                     this function, since that phase is the caller's own SQL,
                     not this module's connection-setup machinery.
     """
-    resolved = path if path is not None else _DB_PATH
-    resolved.parent.mkdir(parents=True, exist_ok=True)
+    resolved = path if path is not None else resolve_db_path()[0]
+    try:
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValueError(
+            f"Cannot create the folder for the database at {resolved}: {exc}"
+        ) from exc
     conn = sqlite3.connect(str(resolved), isolation_level=None, check_same_thread=True)
     try:
         # Setup phase: PRAGMAs, schema check/migration, acquiring the write

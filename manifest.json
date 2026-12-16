@@ -75,6 +75,10 @@
     {
       "name": "set_work_authorization",
       "description": "Declare the full list of countries you may legally work in (replaces any prior declaration). Required before analyze_job will run: it compares each job's country against this list live and warns on a mismatch, but never blocks or stores the result."
+    },
+    {
+      "name": "set_general_resume",
+      "description": "Choose which saved general resume analyze_job scores jobs against, or clear the choice so the newest general version is used."
     }
   ],
   "compatibility": {

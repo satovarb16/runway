@@ -42,7 +42,12 @@ from tools.jobs_store import (
     save_job_analysis,
     set_application_status,
 )
-from tools.resumes import get_resume_version, list_resume_versions, save_resume_version
+from tools.resumes import (
+    get_resume_version,
+    list_resume_versions,
+    save_resume_version,
+    set_general_resume,
+)
 from tools.work_auth import set_work_authorization
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -72,6 +77,7 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "get_resume_version": get_resume_version,
     "list_resume_versions": list_resume_versions,
     "set_work_authorization": set_work_authorization,
+    "set_general_resume": set_general_resume,
 }
 
 

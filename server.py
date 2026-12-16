@@ -15,7 +15,12 @@ from tools.jobs_store import (
     save_job_analysis,
     set_application_status,
 )
-from tools.resumes import get_resume_version, list_resume_versions, save_resume_version
+from tools.resumes import (
+    get_resume_version,
+    list_resume_versions,
+    save_resume_version,
+    set_general_resume,
+)
 from tools.work_auth import set_work_authorization
 
 mcp = FastMCP("runway")
@@ -29,6 +34,7 @@ mcp.tool()(delete_job)
 mcp.tool()(save_resume_version)
 mcp.tool()(get_resume_version)
 mcp.tool()(list_resume_versions)
+mcp.tool()(set_general_resume)
 mcp.tool()(set_work_authorization)
 
 
