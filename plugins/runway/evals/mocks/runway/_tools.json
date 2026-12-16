@@ -1,0 +1,526 @@
+{
+  "tools": [
+    {
+      "name": "analyze_job",
+      "description": "Gather the general resume + scoring guide so Claude can score the match.\n\n1. Verifies a general resume exists (returns error envelope if not).\n2. Verifies work authorization has been declared at least once (returns\n   error=\"no_work_authorization\" if not — see design D7/module docstring\n   for the precondition ordering decision).\n3. Returns the general resume, a scoring guide, an `extracted` echo of\n   the caller's input, and a live work-authorization comparison.\n\nThe match score and APPLY/CONSIDER/SKIP recommendation are NOT computed by\nthis tool — after calling it, score the candidate's resume against the job\n(already pasted into this conversation) and apply the scoring_guide's\nrecommendation_rules in your reply.\n\nThe resume injected here is the GENERAL resume (design D6), not the most\nrecently tailored one: scoring a job against a resume already tailored\nFOR that job would inflate the match score by scoring the resume against\nitself.\n\nThis tool NEVER raises for any documented failure mode — all such\nfailures are encoded in the return envelope. An unexpected keyword\nargument (e.g. a JD text payload) is a caller programming error and\nraises normally, exactly as calling any Python function with an unknown\nkeyword does.\n\nArgs:\n    title:        Job title, Claude-extracted from the pasted posting.\n    company:      Company name, Claude-extracted.\n    country:      Free-text country, Claude-extracted. Compared against\n                  the user's declared work authorization; a mismatch\n                  populates work_authorization with an advisory warning.\n    url:          The job posting URL, if any. Resolved to a job_id\n                  (exact match against the jobs table) so the\n                  general-resume selection can exclude a resume already\n                  tailored to this job. None when the user has no URL to\n                  give (e.g. a referral).\n    custom_title: The user's handle for a URL-less job. Echoed back, AND\n                  — when `url` is absent — resolved to a job_id the same\n                  way `url` is, so Guard 1 (anti-self-scoring) stays\n                  armed for jobs saved without a url. If more than one\n                  saved job shares this custom_title, this tool refuses\n                  to guess and returns error=\"ambiguous_custom_title\".\n\nReturns:\n    AnalyzeJobResult with extracted/resume/scoring_guide/\n    work_authorization populated on success, or error/message fields\n    populated on failure (\"no_resume\" | \"corrupt\" |\n    \"ambiguous_custom_title\" | \"no_work_authorization\").\n",
+      "inputSchema": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "custom_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Title"
+          }
+        },
+        "required": [
+          "title",
+          "company",
+          "country"
+        ],
+        "title": "analyze_jobArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "save_job_analysis",
+      "description": "Persist an analyzed job record. Upserts by `id` then by `url` (D10).\n\nResolution order:\n1. `id` given -> that row is the target; unknown id -> error=\"not_found\".\n2. No `id`, `url` given and matching an existing row -> that row is the\n   target (upsert by URL, unchanged semantics from the prior JSON store,\n   including \"omitted optional argument preserves the previous value\").\n3. Otherwise -> a brand new row. `title`/`company` are NEVER used to\n   match an existing record (R3) — a user editing a title for clarity\n   must not silently create a duplicate under an update path, and title\n   text is never treated as an update key either way.\n\n`url` and `custom_title` follow the same \"explicit argument overwrites,\nomission (None) preserves the previous value\" rule as `score`/\n`recommendation`/`notes`/`jd_text` — this is what lets a URL be supplied\nlater without disturbing the custom_title, and vice versa (SC-04). On a\nbrand new row, at least one of `url`/`custom_title` must resolve to a\nnon-None value, or the record has no way for a human to find it again\n(R1, SC-03).\n\nThis tool NEVER raises — all failures are encoded in the return envelope.\n\nArgs:\n    title:           Job title (Claude-extracted). Always required, always\n                      overwrites — no omit-preserve semantics.\n    company:         Company name (Claude-extracted). Same as title.\n    country:         Free-text country (Claude-extracted). Same as title.\n    id:              Existing job id to update. None to create or\n                      upsert-by-url.\n    url:              Job posting URL. Nullable/unique attribute, not the\n                      identity (D1). Omitted (None) preserves the\n                      existing value on an update.\n    custom_title:     User-supplied handle when url is absent. Same\n                      omit-preserve rule as url.\n    jd_text:          Full pasted job description, stored in the\n                      `job_descriptions` side table. Omitted (None)\n                      leaves any existing captured JD untouched.\n    score:            0-100 match score (Claude-supplied). Omit-preserve.\n    recommendation:   APPLY/CONSIDER/SKIP (Claude-supplied). Omit-preserve.\n    notes:            Free-text notes. Omit-preserve.\n\nReturns:\n    SaveJobResult with success=True, id, url, custom_title, updated flag\n    on success; success=False with error/message on failure.\n",
+      "inputSchema": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "custom_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Title"
+          },
+          "jd_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Jd Text"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recommendation"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          }
+        },
+        "required": [
+          "title",
+          "company",
+          "country"
+        ],
+        "title": "save_job_analysisArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_job",
+      "description": "Retrieve a single job record by id, url, or custom_title (D6, the\nREQUIRED read path for jd_text — without this tool, jd_text is\nwrite-only).\n\n`custom_title` exists as a lookup key because it exists as a SAVE\naffordance: a job saved without a `url` is findable ONLY by the\n`custom_title` the user agreed to (analyze.py's `_NO_URL_NOTICE`\npromises exactly this). Without this parameter, that promise had no\nretrieval path at all — a caller could only dump every job via\n`list_jobs` and eyeball it.\n\n`custom_title` is NOT unique (`save_job_analysis` deliberately never\nmatches an existing record by it — R3/SC-08), so a lookup CAN match more\nthan one job. Silently returning the first match would hide that\nambiguity from the caller and could resolve to the wrong job. Instead:\n0 matches -> `not_found`; exactly 1 -> that job; more than 1 ->\n`error=\"ambiguous\"`, naming every matching id so the caller can retry\nwith a specific `id`.\n\n`has_description` is ALWAYS present in the response, regardless of\n`include_description` — it is the affordance that makes the jd_text\nopt-in discoverable without dragging JD text into context by default.\nAlso returns the linked resume version SUMMARIES (no content) — the\nheadline query is \"did I apply to X?\" -> \"yes, and with this resume.\"\n(SC-22). The full text still comes from get_resume_version.\n\nThis tool NEVER raises.\n\nArgs:\n    id:                   Job id. Exactly one of id/url/custom_title\n                           must be given.\n    url:                  Alternate lookup key (url is UNIQUE).\n    custom_title:         Alternate lookup key for a URL-less job. NOT\n                           unique — see above for the multi-match rule.\n    include_description:  When True and a description was captured,\n                           populates `description` with the full pasted\n                           JD text. Defaults to False so a routine status\n                           check does not drag JD text into context.\n\nReturns:\n    GetJobResult with success=True, job, description, has_description,\n    resume_versions on success; success=False with\n    error=\"not_found\" | \"invalid_input\" | \"corrupt\" | \"ambiguous\" on\n    failure.\n",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "custom_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Title"
+          },
+          "include_description": {
+            "default": false,
+            "title": "Include Description",
+            "type": "boolean"
+          }
+        },
+        "title": "get_jobArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_jobs",
+      "description": "Return stored job records with optional filtering, sorting, and limiting.\n\nPipeline order: FILTER -> SORT -> LIMIT, expressed as WHERE/ORDER BY/\nLIMIT (D9). Arguments are validated in Python BEFORE any SQL is built, so\nan invalid status still produces the \"use one of: ...\" message rather\nthan a raw SQL error. This tool NEVER raises.\n\nArgs:\n    since:     ISO-8601 string cutoff (inclusive).\n    status:    One ApplicationStatus value, or a list to match any member.\n    min_score: Minimum score threshold (inclusive). None scores excluded.\n    company:   Substring match against company, case-insensitive\n                (lower() on both sides, ASCII-only — SQLite's lower()\n                does not fold non-ASCII). This is SC-1, the release's\n                headline query (\"did I apply to Acme?\") — D9.\n    limit:     Maximum number of records to return (after sort).\n    sort_by:   \"analyzed_at\" (default, newest first) or \"score\"\n               (descending, None scores last).\n\nReturns:\n    ListJobsResult with success=True and filtered/sorted records on\n    success; success=False with error_message on failure.\n",
+      "inputSchema": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Score"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Company"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Limit"
+          },
+          "sort_by": {
+            "default": "analyzed_at",
+            "title": "Sort By",
+            "type": "string"
+          }
+        },
+        "title": "list_jobsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_application_status",
+      "description": "Set the application status of a stored job record, by id or url.\n\nTransitions are deliberately UNVALIDATED — any of the 7 status values may\ntransition to any other. This tool NEVER raises.\n\n`notes` APPENDS one dated line to `status_notes` and never touches\n`notes`, the analysis field. Those were a single column until the two\npurposes collided in practice: recording \"applied on the 17th\" wiped the\nreasoning behind the score, so the highest-scoring jobs in the store were\nexactly the ones whose analysis was gone. Splitting them makes that\nstructurally impossible rather than a rule to remember.\n\nTo edit the analysis itself, call save_job_analysis with an `id` — its\nomit-preserve semantics leave every field you do not pass alone.\n\nArgs:\n    status: One of: not_applied, applied, interviewing, offer, rejected,\n            withdrawn, ghosted.\n    id:     Job id (preferred — always resolvable, unlike url).\n    url:    Alternate lookup key when id is not known.\n    notes:  Optional follow-up note, appended to the timeline as\n            \"[YYYY-MM-DD] <status> — <note>\". Omitted, the timeline is\n            left untouched and only the status changes.\n\nReturns:\n    SetStatusResult with success=True, id, url, status, previous_status\n    and the resulting status_notes on success; success=False with\n    error=\"invalid_status\" (record unchanged), error=\"not_found\", or\n    error/message on a store failure.\n",
+      "inputSchema": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "set_application_statusArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "delete_job",
+      "description": "Permanently delete a stored job record, by id or url.\n\nFor a record that should never have existed: a mistyped entry, a posting\nthat turned out to be a duplicate, test data. This is NOT the same thing\nas the `withdrawn` status, which says \"I pulled out of this process\" —\na real event worth keeping. Conflating the two poisons every later query,\nbecause a withdrawn job still counts as a job you looked at.\n\nLookup is by `id` or `url` ONLY — deliberately not `custom_title`, which\nget_job does accept. custom_title is not unique (save_job_analysis never\nmatches on it), and deleting by an ambiguous key is precisely how the\nwrong record gets destroyed. Ambiguity is survivable on a read; here it\nis not.\n\nWhat happens to everything pointing at the job:\n\n- `job_descriptions` row: deleted. The captured posting belongs to the\n  job and has no meaning without it.\n- `resume_versions`: NOT deleted — `job_id` is set to NULL. The tree is\n  append-only and stays that way: a tailored resume is a document you\n  really sent, and it survives the posting it was aimed at. Only the\n  pointer dies, which is why the append-only UPDATE trigger guards every\n  column EXCEPT job_id.\n\nThere is no confirmation flag and no undo. The returned receipt names the\njob and every resume version that was unlinked, so the caller can report\nexactly what disappeared — with no delete_job there is no way back, the\nreceipt is the safety mechanism.\n\nThis tool NEVER raises.\n\nArgs:\n    id:  Job id (preferred — always resolvable, unlike url).\n    url: Alternate lookup key when id is not known.\n\nReturns:\n    DeleteJobResult with success=True and the receipt on success;\n    success=False with error=\"invalid_input\" (neither key given),\n    \"not_found\", \"corrupt\", or \"write_error\".\n",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "title": "delete_jobArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "save_resume_version",
+      "description": "Append a new resume version to the store. Never mutates or deletes.\n\nThe store enforces a single-root tree: the first saved version's\nparent_id MUST be None; every subsequent version's parent_id MUST\nreference an existing version id. `job_id`, when given, MUST reference\nan existing job — call save_job_analysis first and pass the id it\nreturns (the FK is real now, D1/D8). Content is stored raw and verbatim.\nThis tool NEVER raises.\n\nArgs:\n    content:   Raw resume text, stored verbatim.\n    label:     Caller-supplied human-readable label.\n    parent_id: id of the version this one derives from. None only on the\n               very first save (establishes the base).\n    job_id:    Optional job id this version was tailored for.\n\nReturns:\n    SaveResumeVersionResult with success=True, id, label, parent_id,\n    job_id on success; success=False with error/message on failure\n    (\"invalid_parent\", \"parent_not_found\", \"job_not_found\",\n    \"invalid_input\", \"corrupt\", \"write_error\").\n",
+      "inputSchema": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Parent Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          }
+        },
+        "required": [
+          "content",
+          "label"
+        ],
+        "title": "save_resume_versionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_resume_version",
+      "description": "Retrieve a single resume version by id, or the most recent via \"latest\".\n\nThis tool NEVER raises.\n\nArgs:\n    id: Exact version id, or the literal string \"latest\" for the most\n        recently created version in the store.\n\nReturns:\n    GetResumeVersionResult with success=True and version on success;\n    success=False with error=\"not_found\" or error=\"corrupt\".\n",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "get_resume_versionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_resume_versions",
+      "description": "Return stored resume versions, newest-first, with optional filtering.\n\nPipeline order: FILTER -> SORT -> LIMIT. This tool NEVER raises.\n\nArgs:\n    job_id: When provided, only versions linked to this exact job id are\n            returned.\n    limit:  Maximum number of records to return (after sort).\n\nReturns:\n    ListResumeVersionsResult with success=True and filtered/sorted\n    SUMMARIES (no resume text); success=False with error_message.\n",
+      "inputSchema": {
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Limit"
+          }
+        },
+        "title": "list_resume_versionsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_general_resume",
+      "description": "Choose which saved resume analyze_job scores jobs against.\n\nNormally the newest general (untailored) version is used automatically,\nand saving a new general version clears this choice. Use this to go back\nto an older general version, or to repair a database where the wrong\nversion is being used. Only general versions can be chosen: to base\nscoring on a tailored version, save its text as a new general version.\nPass id=None to clear the choice. Never raises.\n",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "set_general_resumeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_work_authorization",
+      "description": "Declare the FULL set of countries the user may legally work in.\n\nREPLACES the previous declaration in its entirety (SC-26) — this is a\nstatement about the whole set (\"I can work in X and Y\"), not an\nadditive append. An empty list is a valid, distinct declaration\n(SC-27): \"declared, zero countries\" differs from \"never declared\" —\n`analyze_job` treats the two differently (no_work_authorization only\nfor the latter).\n\nCountries are canonicalized at write time (tools/_country.py); both the\nraw text and the canonical form are stored. Two raw spellings that\ncanonicalize to the same country (e.g. \"USA\" and \"United States\" in one\ncall) collapse to a single declared row — the first raw spelling\nencountered wins the echo.\n\nThis tool NEVER raises.\n\nArgs:\n    countries: Free-text country names, as the user states them. An\n               empty list explicitly declares zero authorized countries.\n\nEntries that canonicalize to nothing (\"\", \"   \", \"...\") are not countries\nand are dropped. If that leaves nothing, the call is REJECTED rather than\nsilently storing a declaration that means nothing — see the loop below.\n\nReturns:\n    SetWorkAuthorizationResult with success=True and the stored raw/\n    canonical forms on success; success=False with error=\"invalid_input\"\n    when no given name could be understood, \"corrupt\" on a broken\n    database, or \"write_error\" when the write itself fails.\n",
+      "inputSchema": {
+        "properties": {
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "title": "set_work_authorizationArguments",
+        "type": "object"
+      }
+    }
+  ]
+}

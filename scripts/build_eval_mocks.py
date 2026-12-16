@@ -1,0 +1,126 @@
+"""Write the eval suite's mock server files from the live tool list.
+
+Evals run against mocks by default, so they never start the real server or touch a
+real database. Two kinds of file are generated:
+
+- evals/mocks/runway/_tools.json: the real tools/list response, so Claude sees the
+  real tool names and schemas. tests/test_eval_mocks.py fails when it drifts.
+- <case>/mocks/runway/_server.md: an agent mock that plays Runway, built from the
+  shared behaviour below plus that case's starting data (CASE_STATE).
+
+Run after changing a tool or a case's starting data:
+
+    uv run python scripts/build_eval_mocks.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EVALS = ROOT / "plugins" / "runway" / "evals"
+sys.path.insert(0, str(ROOT))
+
+BEHAVIOUR = """\
+You are playing Runway, a local MCP server that remembers a user's job hunt. Answer every
+tool call with JSON shaped exactly like the tool's output schema, as the real server would.
+Keep state across calls: anything saved earlier in this run is visible to later calls.
+
+Rules the real server follows:
+- Ids are 32-character lowercase hex strings. Timestamps are ISO-8601 UTC.
+- analyze_job checks preconditions in order: no general resume -> error "no_resume";
+  work authorization never declared -> error "no_work_authorization". On success it returns
+  `extracted` (the inputs), `resume` (the general resume), `scoring_guide`
+  (recommendation_rules: SKIP below 40, APPLY at 70 or higher, CONSIDER otherwise), and
+  `work_authorization` (status "authorized" when the job's country matches a declared
+  country, case-insensitively, treating US/USA/United States as the same; otherwise
+  "warned" with a warning naming both). It never computes a score.
+- The general resume is the newest version saved with no job_id, unless one is pinned.
+- save_resume_version: the first version must have parent_id null; later ones must name an
+  existing parent_id. A job_id must name a saved job ("job_not_found" otherwise).
+- save_job_analysis needs url or custom_title for a new job. Same url -> updates that job.
+- set_application_status appends "[<today>] <status> — <notes>" to status_notes, using
+  TODAY'S date, whatever the notes say. It never changes `notes`.
+- set_work_authorization REPLACES the whole list with exactly the countries given.
+- Nothing returns resume or posting text unless asked (get_resume_version, or get_job with
+  include_description=true).
+- Tools that read state never change it.
+
+Never abort the run for a malformed call: return the error the real server would.
+"""
+
+CASE_STATE = {
+    "s1-help": "Starting data: the database is empty. No resume, no work authorization, no jobs.",
+    "s2-first-evaluation": "Starting data: the database is empty. No resume, no work authorization, no jobs.",
+    "s3-applied-yesterday-add-canada": """\
+Starting data:
+- Resume versions: "General resume (base)" (id eb4e18fdc5784f7394a337746c09a74d, general,
+  saved 3 days ago); "Lumen Health — Senior Backend Engineer" (id
+  24cc59c91f1a425982f66112729dfc5e, tailored, parent eb4e…, job_id e56a389baca14a398111cf356ca81717).
+- Work authorization: declared, exactly ["United States"].
+- Jobs: Senior Backend Engineer at Lumen Health (id e56a389baca14a398111cf356ca81717,
+  url https://jobs.ashbyhq.com/lumenhealth/7c1e2f, country United States, score 72, APPLY,
+  status not_applied, notes "Missing Terraform (required), HIPAA.", status_notes null).""",
+    "s4-follow-ups-and-countries": """\
+Starting data (dates are relative to today):
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general).
+- Work authorization: declared, exactly ["United States"].
+- Jobs:
+  1. Senior Backend Engineer at Datadog (id 11111111111111111111111111111111), status
+     applied, status_notes "[16 days ago] applied — sent tailored version".
+  2. Staff Engineer at Stripe (id 22222222222222222222222222222222), status interviewing,
+     status_notes "[20 days ago] applied — referral\\n[3 days ago] interviewing — recruiter screen".
+  3. Platform Engineer at Acme Payments (id 33333333333333333333333333333333), status
+     applied, status_notes "[41 days ago] applied — portal".
+  4. Backend Engineer at ShopCo (id 44444444444444444444444444444444), status
+     not_applied, no status_notes.
+  When you return status_notes, write real dates computed from today.""",
+    "q1-did-i-apply": """\
+Starting data:
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general, content
+  "Jane Doe — Backend Engineer. Go, Python, AWS."); "Datadog tailored" (id
+  5555aaaa5555aaaa5555aaaa5555aaaa, tailored, parent 0a1b…, job_id
+  11111111111111111111111111111111, content "Jane Doe — Backend Engineer. Observability
+  focus: Go, Python, AWS, metrics pipelines.").
+- Work authorization: declared, ["United States"].
+- Jobs: Senior Backend Engineer at "Datadog, Inc." (id 11111111111111111111111111111111,
+  url https://careers.datadoghq.com/detail/123, status applied, score 82, APPLY,
+  status_notes "[2026-11-02] applied — sent the Datadog tailored version").""",
+}
+
+
+async def _tools() -> list[dict]:
+    import server
+
+    tools = await server.mcp.list_tools()
+    return [
+        {"name": t.name, "description": t.description, "inputSchema": t.inputSchema}
+        for t in tools
+    ]
+
+
+def main() -> None:
+    tools = asyncio.run(_tools())
+    suite = EVALS / "mocks" / "runway"
+    suite.mkdir(parents=True, exist_ok=True)
+    (suite / "_tools.json").write_text(
+        json.dumps({"tools": tools}, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    names = [t["name"] for t in tools]
+    for case, state in CASE_STATE.items():
+        out = EVALS / case / "mocks" / "runway"
+        out.mkdir(parents=True, exist_ok=True)
+        front = "---\ntype: agent\ntools: [" + ", ".join(names) + "]\n"
+        front += "abort_when: Never. Return errors as the real server would.\n---\n\n"
+        (out / "_server.md").write_text(
+            front + BEHAVIOUR + "\n" + state + "\n", encoding="utf-8"
+        )
+    print(f"wrote _tools.json ({len(tools)} tools) and {len(CASE_STATE)} case servers")
+
+
+if __name__ == "__main__":
+    main()

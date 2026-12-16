@@ -37,3 +37,7 @@ Thumbs.db
 
 # uv lockfile — CI installs with pip and this is a published package, so nothing reads it
 uv.lock
+
+# Eval run output (reports, recordings)
+plugins/runway/evals/results/
+plugins/runway/evals/**/mocks/.replay/
