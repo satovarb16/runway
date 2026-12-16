@@ -94,18 +94,20 @@ Add to the README's plugin section: "Requires `uv`". Explain `/mcp` for "server 
 
 ## Phase 1: a plugin, not only a server (0.5.0)
 
+**Detailed design for review: [DESIGN-0.5.0-skills.md](DESIGN-0.5.0-skills.md)** (the four skills, `runway_status`, settings, and testing for opening links).
+
 Phase 2 changes the tools these skills call. So write skills against the 0.4.x tools now, and update their wording in phase 2. Don't hold this phase back: this is where the "no help, setup through errors" problem goes away.
 
 ### 1.1 Skills
 
-Add these under `plugins/runway/skills/<name>/SKILL.md`:
+Add these under `plugins/runway/skills/<name>/SKILL.md`. Plugin skills are namespaced, so users type `/runway:start`, `/runway:evaluate`, `/runway:log` and `/runway:review`. The table below is the summary; the design doc has the steps, rules and evals.
 
 | Skill | When it runs | What it does |
 |---|---|---|
-| `runway` | "help", "get started", "what can you do", first use | Calls `runway_status`. If setup is incomplete, walks through saving the resume and declaring countries. Otherwise lists what to ask and gives a summary of current jobs by status. |
+| `start` | "help", "get started", "what can you do", first use | Calls `runway_status`. If setup is incomplete, walks through saving the resume and declaring countries. Otherwise lists what to ask and gives a summary of current jobs by status. |
 | `evaluate-job` | User pastes or links a posting | Read the posting (paste **or** Claude's own WebFetch; see 1.4), then `analyze_job`, then score (Claude's judgment), then `save_job_analysis` with structured skills from phase 4, then tailor on request, then save the version, then write the tailored resume to a file. Always names the general resume it scored against. |
-| `log-application` | "I applied", "I got an interview", "rejected" | Resolves the job, asks for or infers the **date it happened**, and records it as an event. |
-| `job-review` | "what should I follow up on", "weekly review", "how's my search going" | Stale applications, upcoming steps, counts, and suggestions to mark jobs ghosted. The user confirms before any status changes. |
+| `log` | "I applied", "I got an interview", "rejected" | Resolves the job, asks for or infers the **date it happened**, and records it as an event. |
+| `review` | "what should I follow up on", "weekly review", "how's my search going" | Stale applications, upcoming steps, counts, and suggestions to mark jobs ghosted. The user confirms before any status changes. |
 | `skill-gaps` (phase 4) | "what should I learn", "why do I keep getting rejected" | Calls `skill_gaps` and turns it into advice. |
 
 Two rules for skills:
@@ -142,11 +144,11 @@ Remove "ask the user to paste it rather than working from the URL alone" from `_
 
 Expose two settings:
 - `db_path`, which feeds `RUNWAY_DB_PATH`;
-- `follow_up_after_days` (default 10), which the `job-review` skill reads.
+- `follow_up_after_days` (default 10), which the `review` skill reads through `runway_status`.
 
 Countries **stay in the database**, not in settings: the database is the single source of truth, and two places to store them would drift apart.
 
-Before implementing, confirm against current plugin documentation which manifest fields declare user settings and how they reach an MCP server's environment. The CLI exposes `plugin configure`, but I haven't verified the manifest schema.
+**Verified** on Claude Code 2.1.348 with a test plugin: `userConfig` in `plugin.json`, values referenced in `.mcp.json` as `${user_config.<key>}`, and users set them with `/plugin configure`. The validator reported the value reaching the MCP server's environment. Both settings go to the server, and skills read them through `runway_status`.
 
 **Done when:**
 - In a clean install, `claude plugin details` lists the skills.
@@ -236,6 +238,8 @@ Counts by status, by week applied, and by recommendation. Response rate: the sha
 
 This is the phase that adds value Claude can't produce in one conversation.
 
+**User stories and acceptance criteria: [STORIES-0.7.0-skill-gaps.md](STORIES-0.7.0-skill-gaps.md).**
+
 ### 4.1 Skills as data
 
 ```sql
@@ -253,6 +257,9 @@ CREATE TABLE job_skills (
 
 ### 4.2 `skill_gaps` (read-only)
 
+Arguments: `since`, `status` (one or a list), `title` substring, `group_by` (`none` | `outcome` | `month`), `limit`. Every group carries its job count and a `small_sample` flag below 5. `get_job` also returns the job's own matched and missing skills (story 6).
+
+
 Returns missing skills ranked by how often they appear, broken down by whether they were required, by outcome (rejected vs. interviewing), and by period. This answers Q11. A question like "Terraform was required in 9 of the 14 jobs that rejected you" can only be answered from stored history.
 
 ### 4.3 Scores you can compare
@@ -261,7 +268,9 @@ Add two optional fields to `jobs`:
 - `scored_by`: the model that produced the score, which Claude passes;
 - `rubric_version`: set by the server from `_SCORING_INSTRUCTIONS`.
 
-`list_jobs(sort_by="score")` notes when it is mixing rubric versions. As models change, this is the only honest way to keep `min_score` meaningful.
+`list_jobs(sort_by="score")` returns a `mixed_rubrics` flag when results span rubric versions.
+
+A `score_history(job_id, score, recommendation, scored_by, rubric_version, scored_at)` table keeps every earlier score. Re-scoring (story 5) never silently overwrites one. As models change, this is the only honest way to keep `min_score` meaningful.
 
 **Done when:**
 - The Q11 eval passes on a seeded 40-job history, naming the planted top gap.
@@ -270,6 +279,15 @@ Add two optional fields to `jobs`:
 ---
 
 ## Phase 5: what you sent, and where your data lives (0.8.0)
+
+### 5.0 Start from your real resume file
+
+Most people have their CV as a PDF or DOCX, not text. `save_resume_version` gains an optional `source_path`:
+- Claude reads the file and passes the text it extracted, as today. Claude reads PDFs and DOCX well, so the server needs no PDF dependency.
+- The server stores a copy of the **original file** (bytes, filename, `sha256`) alongside the version.
+- The database stays self-contained: the original survives even if the file moves, and `export_data` includes it.
+
+Any version can then be traced back to the exact file it came from.
 
 ### 5.1 Record the file you actually sent
 
@@ -280,6 +298,7 @@ The server reads the **local file the user names**, then stores:
 - the filename;
 - the size;
 - the `sha256`;
+- a copy of the file's bytes, as in 5.0;
 - the extracted text for `.md`, `.txt` and `.docx` (standard library zip and XML, no new dependency).
 
 It reads nothing over the network, so the no-fetch rule holds. `get_job` lists the documents that were sent.
