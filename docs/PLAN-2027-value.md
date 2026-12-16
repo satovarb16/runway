@@ -255,6 +255,22 @@ If someone asks for more, the answer is a question to Claude, not a new chart.
 - **Agreement.** The numbers on the page match `job_stats` exactly, since both come from one function.
 - **Size.** The file stays under 100 KB at 300 jobs.
 
+**Showing it inside Claude (MCP Apps).** MCP Apps is the official MCP extension for interactive views inside a chat. It's stable since 2026-01-26, under the id `io.modelcontextprotocol/ui`. The same template can be shown inline instead of in a browser window:
+
+- **How:** add a `show_dashboard` tool with `meta={"ui": {"resourceUri": "ui://runway/dashboard"}}`, plus a resource at that URI with `mime_type="text/html;profile=mcp-app"`. Both arguments exist in the `mcp` Python SDK Runway already uses (`FastMCP.tool(meta=...)`, `FastMCP.resource(mime_type=...)`).
+- **The page's handshake:** inside the chat, the page receives its numbers from Claude over `postMessage` instead of reading the data block in the file. The official helper (`@modelcontextprotocol/ext-apps`) is an npm package, so we write the small handshake by hand to keep the page offline and dependency-free, and test it against the spec.
+
+Where it shows up, per the official docs (Dec 2026):
+
+| Where you use Claude | What you see |
+|---|---|
+| **Claude Desktop** | **Shown in the chat.** Anthropic's getting-started guide runs local servers in Desktop and says "the MCP App renders inline in the conversation". Runway is a local server, so this is the target. It needs Runway installed in Desktop, which is the `.mcpb` from 5.3. |
+| **Claude Code in a terminal** | Not shown. The tool's text result is used instead, so `show_dashboard` also returns the numbers as text and writes the HTML file, and the skill offers to open it. |
+| **Claude Code desktop app or VS Code extension** | Not documented. Test before claiming it. |
+| **claude.ai (web), mobile** | Not shown. App tools need a connector backed by a **remote** server, and Runway is local by design. |
+
+So: the inline dashboard in Claude Desktop, and the HTML file everywhere else, from one template. The release check for this is a manual test in Claude Desktop with a real database, because no automated test can see the host render the page.
+
 It ships in **0.6.0** because the weekly chart, the reply times and "needs attention" all depend on the event dates that release adds.
 
 ### 3.3 Data you can trust
