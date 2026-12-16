@@ -27,7 +27,7 @@ This is the product's contract. Each phase moves rows from ❌ to ✅, and each 
 | Q6 | "Add Canada to where I can work." / "Where am I authorized?" | ❌ failed in S3/S4 | 2 |
 | Q7 | "What am I waiting on?" with 200+ jobs | ❌ ~23k tokens at 151 jobs | 3 |
 | Q8 | "Which **staff** roles did I apply to?" | ❌ no title search | 3 |
-| Q9 | "How's my search going?" (counts by status, response rate) | ❌ | 3 |
+| Q9 | "How's my search going?" (numbers, plus a simple dashboard) | ❌ | 3 |
 | Q10 | "Did I already save this job?" (LinkedIn vs. careers page) | ❌ two records | 3 |
 | Q11 | "Which skill keeps costing me jobs? What should I learn?" | ❌ lives in free-text notes | 4 |
 | Q12 | "Show me the file I actually sent Lumen." | ❌ only Claude's draft text | 5 |
@@ -215,11 +215,47 @@ Add `applied_since`, `applied_before`, `active_since`, and `stale_for_days` ("no
 
 **Budget (a test, not a hope):** the default `list_jobs` call on a 300-job database stays under 5k tokens.
 
-### 3.2 `job_stats` (read-only)
+### 3.2 `job_stats` and a simple dashboard
 
-Counts by status, by week applied, and by recommendation. Response rate: the share of applied jobs that later reached `interviewing` or `offer`. Median days from applied to first response.
+**Decision (Dec 2026):** a small, fixed dashboard is in scope. It isn't a general analytics tool, and it isn't meant to compete with Notion. **Mockup: [mockups/dashboard.html](mockups/dashboard.html)** (sample data; screenshots in light and dark mode next to it).
 
-**This is data, not a dashboard.** Update the "no analytics dashboards" line in CONTRIBUTING so the distinction is written down: Runway returns numbers, and Claude presents them.
+**`job_stats` (read-only)** returns the numbers, so Claude can answer "how's my search going?" in chat:
+- counts by status;
+- applications per week;
+- interview rate (the share of applied jobs that reached `interviewing` or `offer`);
+- median days from applying to a first reply;
+- the needs-attention list.
+
+**`render_dashboard(path=None)`** writes those same numbers into a single HTML file and returns its path. The default location is `~/.config/runway-mcp/dashboard.html`, next to the database. The `review` skill offers "Want to see it as a dashboard?" and opens the file once you say yes.
+
+**What's on it is fixed. Nothing to configure:**
+1. **Headline numbers:** applications sent (large), interviewing, offers, interview rate, median days to a reply.
+2. **Applications sent per week**, for the last 8 weeks, by the date you applied.
+3. **Where every job stands:** one bar per status.
+4. **Needs attention:** applications past your follow-up window, marked "follow up now" or "possibly ghosted" (up to 8 rows).
+5. **Skills you're most often missing:** top 5. Appears from 0.7.0, and is hidden until there's data.
+
+**Deliberately left out:**
+- filters, date pickers, or settings;
+- editing from the page;
+- more than one page;
+- charts beyond these four.
+
+If someone asks for more, the answer is a question to Claude, not a new chart.
+
+**How it's built:**
+- **One template file shipped in the package.** The server only replaces the JSON data block in it. Layout and charts never depend on Claude, so the dashboard looks the same every time and costs no tokens to draw.
+- **Fully offline.** No CDN, no web fonts, no chart library, no network requests. It opens from disk and works without internet. This keeps "the server never fetches" true for the page too.
+- **Accessible.** One color for data, plus status icons with text labels. Light and dark mode follow the system. Every chart has "Show as table".
+
+**Tests:**
+- **Injection.** A company named `</script><img src=x onerror=alert(1)>` renders as text. The data is escaped (`<` written as `\u003c`), and the page only ever inserts text, never HTML.
+- **No external URLs.** A test greps the template for `http`.
+- **Rendering.** Playwright renders it in light and dark mode with no console errors, for an empty database, 1 job, and 300 jobs.
+- **Agreement.** The numbers on the page match `job_stats` exactly, since both come from one function.
+- **Size.** The file stays under 100 KB at 300 jobs.
+
+It ships in **0.6.0** because the weekly chart, the reply times and "needs attention" all depend on the event dates that release adds.
 
 ### 3.3 Data you can trust
 

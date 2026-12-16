@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runway: your job search</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-1-hover: #1b64be;
+  --warning: #fbb315; --serious: #f18a59; --good: #0aac23;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-1-hover: #6aabf1;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-1-hover: #6aabf1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  min-height: 100vh; background: var(--page); color: var(--text-primary);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.45;
+  padding: 32px 24px 48px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; }
+header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; }
+.meta { color: var(--text-secondary); font-size: 13px; }
+.sample { display: inline-block; margin-left: 10px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--border); color: var(--text-secondary); }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 20px; min-width: 0; }
+.span-12 { grid-column: span 12; } .span-7 { grid-column: span 7; } .span-5 { grid-column: span 5; } .span-6 { grid-column: span 6; }
+@media (max-width: 820px) { .span-7, .span-5, .span-6 { grid-column: span 12; } }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.sub { color: var(--text-secondary); font-size: 13px; margin: 0 0 14px; }
+.figures { display: grid; grid-template-columns: 1.4fr repeat(4, 1fr); gap: 16px; align-items: end; }
+@media (max-width: 820px) { .figures { grid-template-columns: repeat(2, 1fr); } }
+.tile .label { color: var(--text-secondary); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 600; }
+.tile.hero .value { font-size: 52px; line-height: 1.05; }
+.tile .note { color: var(--text-secondary); font-size: 12px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: inherit; }
+.tick { fill: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rowlabel { fill: var(--text-primary); font-size: 13px; }
+.val { fill: var(--text-primary); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { fill: var(--series-1); }
+.hit { fill: transparent; cursor: default; outline: none; }
+.hit:hover + .bar, .hit:focus + .bar { fill: var(--series-1-hover); }
+details { margin-top: 12px; color: var(--text-secondary); font-size: 13px; }
+summary { cursor: pointer; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; white-space: nowrap; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+td { padding: 8px; border-bottom: 1px solid var(--grid); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+td.num, th.num { text-align: right; }
+.chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.chip svg { width: 14px; height: 14px; display: inline; }
+.later { font-size: 12px; color: var(--text-secondary); border: 1px dashed var(--axis); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+#tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.12); display: none; z-index: 10; }
+#tip strong { display: block; font-size: 15px; }
+#tip span { color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header>
+    <div><h1>Your job search</h1></div>
+    <div class="meta">Updated <span id="updated"></span> · 8 weeks · <span id="total"></span> jobs evaluated<span class="sample">Sample data, mockup</span></div>
+  </header>
+
+  <div class="grid">
+    <section class="card span-12" aria-label="Headline figures">
+      <div class="figures" id="figures"></div>
+    </section>
+
+    <section class="card span-7">
+      <h2>Applications sent per week</h2>
+      <p class="sub">Last 8 weeks, by the date you applied</p>
+      <div id="weekly"></div>
+      <details><summary>Show as table</summary><div id="weekly-table"></div></details>
+    </section>
+
+    <section class="card span-5">
+      <h2>Where every job stands</h2>
+      <p class="sub">Current status of all evaluated jobs</p>
+      <div id="pipeline"></div>
+      <details><summary>Show as table</summary><div id="pipeline-table"></div></details>
+    </section>
+
+    <section class="card span-7">
+      <h2>Needs attention</h2>
+      <p class="sub">Applications with no activity past your 10-day follow-up window</p>
+      <div id="attention"></div>
+    </section>
+
+    <section class="card span-5">
+      <h2>Skills you're most often missing<span class="later">from 0.7.0</span></h2>
+      <p class="sub">Jobs where the skill was missing from your resume</p>
+      <div id="skills"></div>
+      <details><summary>Show as table</summary><div id="skills-table"></div></details>
+    </section>
+  </div>
+</div>
+<div id="tip" role="status" aria-live="polite"></div>
+</div>
+
+<!-- The server would write only this block; everything above is a fixed template. -->
+<script id="runway-data" type="application/json">
+{
+  "updated": "Dec 16, 2026",
+  "total_jobs": 40,
+  "figures": {
+    "applied": 28, "applied_note": "+6 this week",
+    "interviewing": 4, "offers": 1,
+    "response_rate": "18%", "response_note": "5 of 28 reached an interview",
+    "median_days_to_reply": 9
+  },
+  "weekly": [
+    {"week": "Oct 26", "n": 1}, {"week": "Nov 2", "n": 3}, {"week": "Nov 9", "n": 4}, {"week": "Nov 16", "n": 4},
+    {"week": "Nov 23", "n": 2}, {"week": "Nov 30", "n": 4}, {"week": "Dec 7", "n": 4}, {"week": "Dec 14", "n": 6}
+  ],
+  "pipeline": [
+    {"status": "Not applied", "n": 12}, {"status": "Applied", "n": 11}, {"status": "Interviewing", "n": 4},
+    {"status": "Offer", "n": 1}, {"status": "Rejected", "n": 7}, {"status": "Ghosted", "n": 3}, {"status": "Withdrawn", "n": 2}
+  ],
+  "attention": [
+    {"company": "Lumen Health", "role": "Senior Backend Engineer", "status": "Applied", "days": 13, "group": "follow_up"},
+    {"company": "Datadog", "role": "Senior Backend Engineer", "status": "Applied", "days": 16, "group": "follow_up"},
+    {"company": "Stripe", "role": "Staff Engineer", "status": "Interviewing", "days": 11, "group": "follow_up"},
+    {"company": "Acme Payments", "role": "Platform Engineer", "status": "Applied", "days": 34, "group": "ghosted"},
+    {"company": "ShopCo", "role": "Backend Engineer II", "status": "Applied", "days": 41, "group": "ghosted"}
+  ],
+  "skills": [
+    {"skill": "Terraform", "n": 14}, {"skill": "Kafka", "n": 11}, {"skill": "HIPAA", "n": 6},
+    {"skill": "Rust", "n": 5}, {"skill": "GraphQL", "n": 4}
+  ]
+}
+</script>
+
+<script>
+const D = JSON.parse(document.getElementById('runway-data').textContent);
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+const h = (tag, attrs = {}, text) => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
+
+document.getElementById('updated').textContent = D.updated;
+document.getElementById('total').textContent = D.total_jobs;
+
+// Tooltip (values lead, labels follow; textContent only)
+const tip = document.getElementById('tip');
+function showTip(ev, value, label) {
+  tip.replaceChildren(h('strong', {}, value), h('span', {}, label));
+  tip.style.display = 'block';
+  const r = ev.target.getBoundingClientRect();
+  const x = ev.clientX ?? (r.left + r.width / 2), y = ev.clientY ?? r.top;
+  tip.style.left = Math.min(x + 12, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = (y - tip.offsetHeight - 10) + 'px';
+}
+const hideTip = () => { tip.style.display = 'none'; };
+function hover(target, value, label) {
+  target.setAttribute('tabindex', '0');
+  target.setAttribute('aria-label', label + ': ' + value);
+  target.addEventListener('pointermove', e => showTip(e, value, label));
+  target.addEventListener('focus', e => showTip(e, value, label));
+  target.addEventListener('pointerleave', hideTip);
+  target.addEventListener('blur', hideTip);
+}
+// Bar path: 4px rounded data-end, square at baseline
+function hBar(x, y, w, t) { const r = Math.min(4, w); return `M${x},${y}H${x+w-r}Q${x+w},${y} ${x+w},${y+r}V${y+t-r}Q${x+w},${y+t} ${x+w-r},${y+t}H${x}Z`; }
+function vBar(x, base, hgt, w) { const r = Math.min(4, hgt); const top = base - hgt; return `M${x},${base}V${top+r}Q${x},${top} ${x+r},${top}H${x+w-r}Q${x+w},${top} ${x+w},${top+r}V${base}Z`; }
+function table(rows, head, numCol) {
+  const t = h('table'); const tr = h('tr'); head.forEach((c, i) => tr.append(h('th', i === numCol ? {class: 'num'} : {}, c))); t.append(tr);
+  rows.forEach(r => { const row = h('tr'); r.forEach((c, i) => row.append(h('td', i === numCol ? {class: 'num'} : {}, c))); t.append(row); });
+  return t;
+}
+
+// Figures: one hero, four tiles
+const F = D.figures;
+const tiles = [
+  {hero: true, label: 'Applications sent', value: F.applied, note: F.applied_note},
+  {label: 'Interviewing', value: F.interviewing},
+  {label: 'Offers', value: F.offers},
+  {label: 'Interview rate', value: F.response_rate, note: F.response_note},
+  {label: 'Median days to a reply', value: F.median_days_to_reply},
+];
+const fig = document.getElementById('figures');
+tiles.forEach(t => { const d = h('div', {class: 'tile' + (t.hero ? ' hero' : '')}); d.append(h('div', {class: 'label'}, t.label), h('div', {class: 'value'}, String(t.value))); if (t.note) d.append(h('div', {class: 'note'}, t.note)); fig.append(d); });
+
+// Horizontal bars (pipeline, skills)
+function hBars(id, rows, key, valKey, unit) {
+  const W = 440, labelW = 104, rowH = 30, t = 16, padR = 30;
+  const max = Math.max(...rows.map(r => r[valKey]));
+  const s = el('svg', {viewBox: `0 0 ${W} ${rows.length * rowH}`, role: 'img', 'aria-label': rows.map(r => `${r[key]} ${r[valKey]}`).join(', ')});
+  const plotW = W - labelW - padR;
+  rows.forEach((r, i) => {
+    const y = i * rowH + (rowH - t) / 2, w = Math.max(2, r[valKey] / max * plotW);
+    s.append(el('text', {x: 0, y: y + t / 2 + 4, class: 'rowlabel'}, r[key]));
+    const hit = el('rect', {x: labelW, y: i * rowH, width: plotW + padR, height: rowH, class: 'hit'});
+    s.append(hit, el('path', {d: hBar(labelW, y, w, t), class: 'bar'}));
+    s.append(el('text', {x: labelW + w + 6, y: y + t / 2 + 4, class: 'val'}, r[valKey]));
+    hover(hit, `${r[valKey]} ${unit}`, r[key]);
+  });
+  document.getElementById(id).append(s);
+  document.getElementById(id + '-table').append(table(rows.map(r => [r[key], String(r[valKey])]), [key === 'skill' ? 'Skill' : 'Status', unit[0].toUpperCase() + unit.slice(1)], 1));
+}
+hBars('pipeline', D.pipeline, 'status', 'n', 'jobs');
+hBars('skills', D.skills, 'skill', 'n', 'jobs');
+
+// Weekly columns
+(function () {
+  const W = 560, H = 200, padL = 26, padB = 26, padT = 18;
+  const rows = D.weekly, max = 6, plotH = H - padB - padT, band = (W - padL) / rows.length, cw = Math.min(24, band * 0.5);
+  const s = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': rows.map(r => `${r.week} ${r.n}`).join(', ')});
+  [0, 2, 4, 6].forEach(v => { const y = H - padB - v / max * plotH;
+    s.append(el('line', {x1: padL, x2: W, y1: y, y2: y, stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1}));
+    s.append(el('text', {x: padL - 8, y: y + 4, 'text-anchor': 'end', class: 'tick'}, v)); });
+  const last = rows.length - 1;
+  rows.forEach((r, i) => {
+    const x = padL + i * band + (band - cw) / 2, hgt = r.n / max * plotH, base = H - padB;
+    const hit = el('rect', {x: padL + i * band, y: padT, width: band, height: plotH + 4, class: 'hit'});
+    s.append(hit, el('path', {d: vBar(x, base, hgt, cw), class: 'bar'}));
+    if (i === last) s.append(el('text', {x: x + cw / 2, y: base - hgt - 6, 'text-anchor': 'middle', class: 'val'}, r.n));
+    s.append(el('text', {x: x + cw / 2, y: H - 6, 'text-anchor': 'middle', class: 'tick'}, r.week));
+    hover(hit, `${r.n} applications`, `Week of ${r.week}`);
+  });
+  document.getElementById('weekly').append(s);
+  document.getElementById('weekly-table').append(table(rows.map(r => [r.week, String(r.n)]), ['Week of', 'Applications'], 1));
+})();
+
+// Needs attention: status with icon + label, never color alone
+(function () {
+  const icon = (color, shape) => { const s = el('svg', {viewBox: '0 0 14 14', 'aria-hidden': 'true'});
+    s.append(shape === 'clock' ? el('circle', {cx: 7, cy: 7, r: 6, fill: color}) : el('path', {d: 'M7 1 L13 12 H1 Z', fill: color})); return s; };
+  const groups = {follow_up: ['Follow up now', 'var(--warning)', 'clock'], ghosted: ['Possibly ghosted', 'var(--serious)', 'tri']};
+  const t = h('table'); const head = h('tr');
+  [['Company'], ['Role'], ['Status'], ['Quiet for', 'num'], ['Suggested']].forEach(([c, cls]) => head.append(h('th', cls ? {class: cls} : {}, c)));
+  t.append(head);
+  D.attention.forEach(r => {
+    const row = h('tr'); const [lbl, color, shape] = groups[r.group];
+    const chip = h('span', {class: 'chip'}); chip.append(icon(color, shape), document.createTextNode(lbl));
+    const sug = h('td'); sug.append(chip);
+    row.append(h('td', {}, r.company), h('td', {}, r.role), h('td', {}, r.status), h('td', {class: 'num'}, r.days + ' days'), sug);
+    t.append(row);
+  });
+  document.getElementById('attention').append(t);
+})();
+</script>
+</body>
+</html>
