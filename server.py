@@ -89,8 +89,9 @@ _TOOLS = [
         get_job,
         "Get one job",
         _READ,
-        "One saved job by exactly one of id, url or custom_title, with summaries of the "
-        "resume versions tailored for it (fetch text with get_resume_version). "
+        "One saved job by exactly one of id, url or custom_title, with its dated "
+        "timeline (status events, oldest first) and summaries of the resume versions "
+        "tailored for it (fetch text with get_resume_version). "
         "include_description=true also returns the saved posting text. A custom_title "
         "shared by several jobs returns error 'ambiguous' with their ids.",
     ),
@@ -100,7 +101,8 @@ _TOOLS = [
         _READ,
         "Saved jobs, newest first. Filters: company (case-insensitive substring), status "
         "(one value or a list), min_score, since (ISO date, on the date the job was "
-        "saved), limit. sort_by='score' for best matches first. Statuses: not_applied, "
+        "saved), limit. sort_by='score' for best matches first. Each job carries "
+        "applied_at, last_activity_at and days_since_activity. Statuses: not_applied, "
         "applied, interviewing, offer, rejected, withdrawn, ghosted.",
     ),
     (
@@ -108,10 +110,11 @@ _TOOLS = [
         "Record an application status",
         _WRITE,
         "Set a saved job's status (not_applied, applied, interviewing, offer, rejected, "
-        "withdrawn, ghosted) by id or url. `notes` adds one dated line to the job's "
-        "timeline (status_notes); the analysis in `notes` is never touched. The line is "
-        "stamped with today's date, so if the event happened on another day, put that "
-        "date in the note. Any status may follow any other.",
+        "withdrawn, ghosted) by id or url. Pass occurred_at (YYYY-MM-DD) when it "
+        "happened on another day than today ('yesterday' -> that date); a later event "
+        "always wins, so a back-dated one never overrides it. `notes` adds a dated line "
+        "to status_notes; the analysis in `notes` is never touched. Any status may follow "
+        "any other.",
     ),
     (
         delete_job,

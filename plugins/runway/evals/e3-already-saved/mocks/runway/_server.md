@@ -30,8 +30,15 @@ Rules the real server follows:
 - save_resume_version: the first version must have parent_id null; later ones must name an
   existing parent_id. A job_id must name a saved job ("job_not_found" otherwise).
 - save_job_analysis needs url or custom_title for a new job. Same url -> updates that job.
-- set_application_status appends "[<today>] <status> — <notes>" to status_notes, using
-  TODAY'S date, whatever the notes say. It never changes `notes`.
+- set_application_status records a dated event: occurred_at (YYYY-MM-DD, default today;
+  more than a day in the future -> error "invalid_date"). The job's status becomes the
+  latest event by date; the job's initial "saved" event never outranks a real one. With
+  notes it appends "[<occurred_at>] <status> — <notes>" to status_notes. It returns status,
+  previous_status, recorded_status, occurred_at, status_notes and timeline. Never changes
+  `notes`.
+- Every job record carries applied_at (first applied event), last_activity_at (latest
+  event date) and days_since_activity, computed from today. get_job also returns timeline
+  (oldest first: status, occurred_at, note, approximate).
 - set_work_authorization REPLACES the whole list with exactly the countries given.
 - Nothing returns resume or posting text unless asked (get_resume_version, or get_job with
   include_description=true).

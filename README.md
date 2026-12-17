@@ -229,8 +229,8 @@ trace.
 ## Tracking applications
 
 ```
-You: "I applied to that Datadog role, sent the one-page version."
-Claude: set_application_status(id=<job id>, status="applied",
+You: "I applied to that Datadog role yesterday, sent the one-page version."
+Claude: set_application_status(id=<job id>, status="applied", occurred_at="2026-12-16",
                                notes="sent the one-page version")
 
 You: "Did I apply to Datadog?"
@@ -244,6 +244,15 @@ Application status is one of 7 values: `not_applied`, `applied`, `interviewing`,
 move to any other (a reopened process is real), and `list_jobs(status=...)` takes either a
 single value or a list, so "what's currently in progress" (`applied`, `interviewing`, `offer`)
 is one call, not three.
+
+**Every status change is a dated event.** `occurred_at` is the day it happened, which is
+often not the day you tell Claude. A job's status is its latest event by that date, so
+logging "applied on Dec 1" after "interview on Dec 10" keeps it `interviewing`. Saving a job
+counts as an event too, but never outranks a real one: apply first, save later, and the job
+is still `applied`. Each job carries `applied_at`, `last_activity_at` and
+`days_since_activity`, and `get_job` returns the whole timeline. Jobs from before 0.6.0 get
+their timeline rebuilt from `status_notes` on upgrade; a status change that was never
+dated shows as `approximate`.
 
 ### Two kinds of notes, and why they're separate
 
@@ -404,7 +413,8 @@ only handle to this record — worth surfacing to the user, since they'll need t
 
 ### `get_job(id: str | None = None, url: str | None = None, custom_title: str | None = None, include_description: bool = False) -> GetJobResult`
 
-Retrieves one job by exactly one of `id`, `url`, or `custom_title`. `has_description` is always
+Retrieves one job by exactly one of `id`, `url`, or `custom_title`, with its dated `timeline`
+(oldest first). `has_description` is always
 present so you can tell a description exists without paying to load it; pass
 `include_description=True` to get the full pasted text back in `description`. Also returns the
 linked resume version **summaries** (no content) — this is the headline query: "did I apply to
@@ -423,7 +433,7 @@ whatever else you consider active) is a single call. `sort_by` is `"analyzed_at"
 newest first) or `"score"` (descending, unscored jobs last). Job records never include the full
 pasted description (`jd_text`) — only `get_job(include_description=True)` returns it.
 
-### `set_application_status(status: str, id: str | None = None, url: str | None = None, notes: str | None = None) -> SetStatusResult`
+### `set_application_status(status: str, id: str | None = None, url: str | None = None, notes: str | None = None, occurred_at: str | None = None) -> SetStatusResult`
 
 Sets a stored job's application status to one of the 7 values: `not_applied`, `applied`,
 `interviewing`, `offer`, `rejected`, `withdrawn`, `ghosted`. **Transitions are deliberately
@@ -432,6 +442,11 @@ because reopened hiring processes are real and the server doesn't get to say oth
 `id` over `url` — it always resolves, even for jobs saved without a URL. Returns
 `error="not_found"` for an unknown id/url, `error="invalid_status"` for an unrecognized value
 (record left unchanged).
+
+`occurred_at` (`YYYY-MM-DD`, default today) is when it happened. The job's `status` becomes
+its latest event by date, so the result's `status` can differ from the `recorded_status` you
+sent; the message says so. A date more than a day ahead is refused (`error="invalid_date"`).
+The result includes the job's whole `timeline`.
 
 `notes` **appends** one dated line to the job's `status_notes` timeline — `[YYYY-MM-DD] applied
 — sent the one-page version` — and **never touches `notes`**, which holds the analysis. Omit it

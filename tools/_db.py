@@ -41,6 +41,7 @@ in-memory coercion _backup_once historically guarded.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import sqlite3
@@ -62,7 +63,7 @@ _DEFAULT_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
 # (set by the plugin's `db_path` user setting) may override it.
 _DB_PATH: Path = _DEFAULT_DB_PATH
 _DB_PATH_ENV = "RUNWAY_DB_PATH"
-_SCHEMA_VERSION: int = 6
+_SCHEMA_VERSION: int = 7
 _BUSY_TIMEOUT_MS: int = 10_000
 
 _JOBS_JSON_NAME = "jobs.json"
@@ -191,6 +192,104 @@ _SETTINGS_TABLE = (
     "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
 )
 
+# One row per thing that happened to an application, dated when it HAPPENED
+# (occurred_at, a calendar date the user states) rather than when it was
+# logged (recorded_at). jobs.status is the status of the latest event by
+# occurred_at (insertion order breaks ties), where the job's own "saved"
+# event never outranks a real one: saving a job today and then logging
+# "applied yesterday" must leave it applied. status_notes stays as the
+# human-readable log.
+#
+# source: 'saved' (save_job_analysis created the job), 'logged'
+# (set_application_status), 'imported' (parsed from status_notes when
+# upgrading), 'inferred' (an upgrade found a status with no date for it).
+_STATUS_EVENTS_TABLE = """
+    CREATE TABLE IF NOT EXISTS status_events (
+        id          TEXT PRIMARY KEY,
+        job_id      TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        status      TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        recorded_at TEXT NOT NULL,
+        note        TEXT,
+        source      TEXT NOT NULL DEFAULT 'logged'
+                    CHECK (source IN ('saved', 'logged', 'imported', 'inferred'))
+    )
+"""
+_STATUS_EVENTS_INDEX = (
+    "CREATE INDEX IF NOT EXISTS idx_status_events_job "
+    "ON status_events(job_id, occurred_at)"
+)
+
+_STATUS_LINE = re.compile(r"^\[(\d{4}-\d{2}-\d{2})\] ([a-z_]+) — (.*)$")
+_STATUSES = frozenset(
+    (
+        "not_applied",
+        "applied",
+        "interviewing",
+        "offer",
+        "rejected",
+        "withdrawn",
+        "ghosted",
+    )
+)
+
+
+def _backfill_status_events(conn: sqlite3.Connection) -> None:
+    """Give every job without events a dated history, from what it already has.
+
+    - One ``not_applied`` event on the day the job was saved.
+    - One event per ``[YYYY-MM-DD] status — note`` line in status_notes. The
+      format is fixed by _append_status_note, so parsing is exact. A line that
+      doesn't start that way continues the previous note (notes may contain
+      newlines); status_notes itself is never changed.
+    - If the job's status still differs from the latest event (a bare status
+      change recorded no line before 0.6.0), one ``inferred`` event with
+      that status, dated with the latest known date, so the current status
+      and the events agree without inventing a precise date.
+
+    Idempotent: jobs that already have events are skipped.
+    """
+    jobs = conn.execute(
+        "SELECT id, status, status_notes, analyzed_at FROM jobs "
+        "WHERE id NOT IN (SELECT DISTINCT job_id FROM status_events)"
+    ).fetchall()
+    now = datetime.now(timezone.utc).isoformat()
+    for job in jobs:
+        saved_on = str(job["analyzed_at"])[:10]
+        events: list[list] = [["not_applied", saved_on, None, "saved"]]
+        for line in (job["status_notes"] or "").splitlines():
+            match = _STATUS_LINE.match(line)
+            if match and match.group(2) in _STATUSES:
+                events.append(
+                    [match.group(2), match.group(1), match.group(3), "imported"]
+                )
+            elif len(events) > 1:
+                events[-1][2] = f"{events[-1][2]}\n{line}"
+            else:
+                print(
+                    f"runway: kept an unparsed status_notes line for job {job['id']}: "
+                    f"{line!r}",
+                    file=sys.stderr,
+                )
+        real = events[1:] or events
+        latest = real[max(range(len(real)), key=lambda i: (real[i][1], i))]
+        if job["status"] != latest[0]:
+            events.append(
+                [
+                    job["status"],
+                    max(e[1] for e in events),
+                    "Date not recorded (before Runway 0.6.0).",
+                    "inferred",
+                ]
+            )
+        for status, occurred_at, note, source in events:
+            conn.execute(
+                "INSERT INTO status_events (id, job_id, status, occurred_at, "
+                "recorded_at, note, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (uuid.uuid4().hex, job["id"], status, occurred_at, now, note, source),
+            )
+
+
 # schema version -> steps that carry a database from version-1 to it. A step
 # is either a SQL string or a callable taking the open connection, for the
 # cases SQL alone cannot express idempotently.
@@ -211,6 +310,7 @@ _UPGRADES: dict[int, tuple[_UpgradeStep, ...]] = {
         _RESUME_NO_UPDATE_TRIGGER,
         _SETTINGS_TABLE,
     ),
+    7: (_STATUS_EVENTS_TABLE, _STATUS_EVENTS_INDEX, _backfill_status_events),
 }
 
 _SCHEMA_STATEMENTS: list[str] = [
@@ -257,6 +357,8 @@ _SCHEMA_STATEMENTS: list[str] = [
     )
     """,
     _SETTINGS_TABLE,
+    _STATUS_EVENTS_TABLE,
+    _STATUS_EVENTS_INDEX,
     "CREATE INDEX idx_jobs_status_score ON jobs(status, score DESC)",
     "CREATE INDEX idx_jobs_analyzed_at ON jobs(analyzed_at DESC)",
     "CREATE INDEX idx_resume_versions_job_id ON resume_versions(job_id)",
@@ -707,6 +809,7 @@ def _ensure_schema(conn: sqlite3.Connection, db_path: Path) -> None:
             _warn_stale_json_ignored(db_path)
             return
         _migrate_legacy_stores(conn, db_path)
+        _backfill_status_events(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
