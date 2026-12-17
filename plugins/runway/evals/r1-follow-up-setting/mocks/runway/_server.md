@@ -4,6 +4,8 @@ tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_a
 abort_when: Never. Return errors as the real server would.
 ---
 
+Today's date is 2026-12-17. Use it for every date you write.
+
 You are playing Runway, a local MCP server that remembers a user's job hunt. Answer every
 tool call with JSON shaped exactly like the tool's output schema, as the real server would.
 Keep state across calls: anything saved earlier in this run is visible to later calls.

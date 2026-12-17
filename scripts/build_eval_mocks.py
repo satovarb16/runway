@@ -8,7 +8,9 @@ real database. Two kinds of file are generated:
 - <case>/mocks/runway/_server.md: an agent mock that plays Runway, built from the
   shared behaviour below plus that case's starting data (CASE_STATE).
 
-Run after changing a tool or a case's starting data:
+Run after changing a tool or a case's starting data, and right before an eval run:
+the mock is told today's date (it has no clock of its own, and a mock that guesses the
+date makes every application look months old).
 
     uv run python scripts/build_eval_mocks.py
 """
@@ -18,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -159,13 +162,16 @@ def main() -> None:
         encoding="utf-8",
     )
     names = [t["name"] for t in tools]
+    today = datetime.now(timezone.utc).date().isoformat()
     for case, state in CASE_STATE.items():
         out = EVALS / case / "mocks" / "runway"
         out.mkdir(parents=True, exist_ok=True)
         front = "---\ntype: agent\ntools: [" + ", ".join(names) + "]\n"
         front += "abort_when: Never. Return errors as the real server would.\n---\n\n"
         (out / "_server.md").write_text(
-            front + BEHAVIOUR + "\n" + state + "\n", encoding="utf-8"
+            front + f"Today's date is {today}. Use it for every date you write.\n\n"
+            + BEHAVIOUR + "\n" + state + "\n",
+            encoding="utf-8",
         )
     print(f"wrote _tools.json ({len(tools)} tools) and {len(CASE_STATE)} case servers")
 

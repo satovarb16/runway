@@ -8,6 +8,7 @@ review sessions in `docs/REVIEW-2026-12.md` and the question table in
 Run from the repository root:
 
 ```bash
+uv run python scripts/build_eval_mocks.py   # gives the mocks today's date
 claude plugin eval plugins/runway
 ```
 
@@ -41,3 +42,4 @@ without the plugin.
 | Date | Version | Claude Code | With | Without | Δ | Notes |
 |---|---|---|---|---|---|---|
 | 2026-12-16 | 0.4.1 (pre-release) | 2.1.348 | q1 1.00 · s1 0.33 · s2 1.00 · s3 0.25 · s4 0.50 | 0.25 · 0.33 · 0.00 · 0.00 · 0.50 | +0.40 | 1 run per case. Baseline: s3 can't add a country, s4 can't read countries or compute follow-ups, s1 has no help command. |
+| 2026-12-17 | 0.5.0 (pre-release) | 2.1.348 | e1 1.00 · e2 1.00 · e3 1.00 · g1 0.50 · g2 1.00 · q1 1.00 · r1 1.00 · s1 1.00 · s2 1.00 · s3 1.00 · s4 1.00 | e1 1.00 · e2 0.60 · e3 0.33 · g1 0.25 · g2 0.33 · q1 0.25 · r1 0.33 · s1 0.25 · s2 0.00 · s3 0.00 · s4 0.50 | +0.41 (first run) | 1 run per case, $0.94, then $0.26 to re-run 4 cases after two fixes: the mocks now know today's date (r1, s4, g1 had failed on mock dates from 2025), and the skills treat "save everything" as the user's yes (s2). g1 stays partial until 0.6.0: the date is right in the note, but the timeline line is stamped today. |

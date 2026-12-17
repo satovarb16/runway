@@ -183,6 +183,12 @@ How the tools change:
 - **`status_notes` stays.** It's rendered from events, so 0.4.x callers and anyone who saved notes before still see the same timeline.
 - **Backfill.** The upgrade parses existing `status_notes` lines (`[YYYY-MM-DD] status — note`). The format is fixed by `_append_status_note`, so parsing is exact. Each job also gets one synthetic `not_applied` event at `analyzed_at`. Lines that don't parse are kept in `status_notes` and logged to stderr, never dropped.
 - **Job records gain** `applied_at` (the first `applied` event), `last_activity_at`, and `days_since_activity`.
+- **Decided while building (Dec 2026):**
+  - Each event records its `source`: `saved` (the job was saved), `logged` (`set_application_status`), `imported` (parsed from `status_notes` at upgrade) or `inferred`.
+  - The `saved` event never outranks a real one. Saving a job today and then logging "applied yesterday" leaves it `applied`. That's the everyday order: people apply first and save the job later.
+  - A back-dated event never overrides a later one. Logging "applied Dec 1" after "interviewing Dec 10" keeps the job `interviewing`, and the reply says so.
+  - Jobs changed before 0.6.0 without a note have no date for that change. They get one `inferred` event, shown as `approximate`, rather than a made-up exact date.
+  - `occurred_at` allows one day ahead of the server's UTC date, because the user's local date can be ahead of UTC.
 
 ### 2.2 Time filters on `list_jobs`
 

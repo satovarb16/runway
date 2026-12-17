@@ -14,7 +14,7 @@ Runway is the user's job-hunt memory. This skill gets it set up and shows what i
    - **`save_resume`**: ask for their CV. A file path to a PDF, DOCX or text file is best; pasted text works too.
      Read the file with your own file tools. If you can't read the format, ask them to export it as PDF or paste the text.
      Show a short summary (years of experience, main skills, last two roles) and ask "Is this right?".
-     Only after a yes, call `save_resume_version` with the full text, a label such as "General v1", and no `parent_id` if it is the first version (otherwise the id of the current general resume).
+     Only after a yes, or if they already asked you to save it, call `save_resume_version` with the full text, a label such as "General v1", and no `parent_id` if it is the first version (otherwise the id of the current general resume).
    - **`declare_countries`**: ask "Which countries can you legally work in without needing visa sponsorship?"
      Call `set_work_authorization` with every country they named, then repeat back the stored names so a misread shows up now.
 3. If setup is done, show a short status:
