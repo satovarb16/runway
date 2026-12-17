@@ -1,6 +1,6 @@
 # 0.5.0 design: skills, `runway_status`, settings, and opening links
 
-*Proposal for review. Nothing here is built yet. Companion to [PLAN-2027-value.md](PLAN-2027-value.md), phase 1.*
+*Built in 0.5.0 (release pending, see [PENDING.md](PENDING.md)). Companion to [PLAN-2027-value.md](PLAN-2027-value.md), phase 1.*
 
 ## Principles
 
