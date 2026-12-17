@@ -169,8 +169,12 @@ def main() -> None:
         front = "---\ntype: agent\ntools: [" + ", ".join(names) + "]\n"
         front += "abort_when: Never. Return errors as the real server would.\n---\n\n"
         (out / "_server.md").write_text(
-            front + f"Today's date is {today}. Use it for every date you write.\n\n"
-            + BEHAVIOUR + "\n" + state + "\n",
+            front
+            + f"Today's date is {today}. Use it for every date you write.\n\n"
+            + BEHAVIOUR
+            + "\n"
+            + state
+            + "\n",
             encoding="utf-8",
         )
     print(f"wrote _tools.json ({len(tools)} tools) and {len(CASE_STATE)} case servers")
