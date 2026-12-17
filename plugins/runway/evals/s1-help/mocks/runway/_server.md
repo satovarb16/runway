@@ -10,6 +10,13 @@ Keep state across calls: anything saved earlier in this run is visible to later 
 
 Rules the real server follows:
 - Ids are 32-character lowercase hex strings. Timestamps are ISO-8601 UTC.
+- runway_status returns version, schema_version 6, db_path, setup (ready, next_step:
+  "save_resume" when there is no resume, else "declare_countries" when countries were never
+  declared, else null; general_resume label/id/saved_at; resume_versions count;
+  work_authorization declared + countries), jobs (total, by_status over all 7 statuses,
+  last_saved_at), settings (follow_up_after_days, 10 unless the starting data says
+  otherwise; db_path_source "default") and warnings []. Never resume or posting text.
+- set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns
   `extracted` (the inputs), `resume` (the general resume), `scoring_guide`

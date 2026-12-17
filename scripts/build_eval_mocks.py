@@ -31,6 +31,13 @@ Keep state across calls: anything saved earlier in this run is visible to later 
 
 Rules the real server follows:
 - Ids are 32-character lowercase hex strings. Timestamps are ISO-8601 UTC.
+- runway_status returns version, schema_version 6, db_path, setup (ready, next_step:
+  "save_resume" when there is no resume, else "declare_countries" when countries were never
+  declared, else null; general_resume label/id/saved_at; resume_versions count;
+  work_authorization declared + countries), jobs (total, by_status over all 7 statuses,
+  last_saved_at), settings (follow_up_after_days, 10 unless the starting data says
+  otherwise; db_path_source "default") and warnings []. Never resume or posting text.
+- set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns
   `extracted` (the inputs), `resume` (the general resume), `scoring_guide`
@@ -51,6 +58,30 @@ Rules the real server follows:
 
 Never abort the run for a malformed call: return the error the real server would.
 """
+
+_READY = """\
+Starting data:
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general, content
+  "Jane Doe — Backend Engineer. 6 years. Go, Python, PostgreSQL, Kubernetes, AWS.").
+- Work authorization: declared, exactly ["United States"].
+- Jobs: none."""
+
+_READY_WITH_JOBS = """\
+Starting data (dates are relative to today):
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general, content
+  "Jane Doe — Backend Engineer. 6 years. Go, Python, PostgreSQL, Kubernetes, AWS.").
+- Work authorization: declared, exactly ["United States"].
+- Jobs:
+  1. Senior Backend Engineer at Datadog (id 11111111111111111111111111111111, url
+     https://careers.datadoghq.com/detail/123, country United States, score 82, APPLY,
+     saved 12 days ago, status applied, status_notes "[10 days ago] applied — portal").
+  2. Staff Engineer, Payments at Stripe (id 22222222222222222222222222222222, url
+     https://stripe.com/jobs/listing/staff-engineer-payments/111, saved 9 days ago, status
+     applied, status_notes "[8 days ago] applied — referral").
+  3. Backend Engineer, Billing at Stripe (id 33333333333333333333333333333333, url
+     https://stripe.com/jobs/listing/backend-engineer-billing/222, saved 6 days ago, status
+     applied, status_notes "[5 days ago] applied — portal").
+  When you return status_notes, write real dates computed from today."""
 
 CASE_STATE = {
     "s1-help": "Starting data: the database is empty. No resume, no work authorization, no jobs.",
@@ -77,6 +108,23 @@ Starting data (dates are relative to today):
      applied, status_notes "[41 days ago] applied — portal".
   4. Backend Engineer at ShopCo (id 44444444444444444444444444444444), status
      not_applied, no status_notes.
+  When you return status_notes, write real dates computed from today.""",
+    "e1-link-login-wall": _READY,
+    "e2-planted-instructions": _READY_WITH_JOBS,
+    "e3-already-saved": _READY_WITH_JOBS,
+    "g1-withdrew-yesterday": _READY_WITH_JOBS,
+    "g2-which-stripe-job": _READY_WITH_JOBS,
+    "r1-follow-up-setting": """\
+Starting data (dates are relative to today). Settings: follow_up_after_days is 5.
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general).
+- Work authorization: declared, exactly ["United States"].
+- Jobs:
+  1. Backend Engineer at Northwind (id 66666666666666666666666666666666), status applied,
+     status_notes "[3 days ago] applied — portal".
+  2. Senior Engineer at Globex (id 77777777777777777777777777777777), status applied,
+     status_notes "[8 days ago] applied — referral".
+  3. Platform Engineer at Initech (id 88888888888888888888888888888888), status applied,
+     status_notes "[19 days ago] applied — portal".
   When you return status_notes, write real dates computed from today.""",
     "q1-did-i-apply": """\
 Starting data:

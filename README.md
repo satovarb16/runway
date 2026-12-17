@@ -62,7 +62,7 @@ Create a `.mcp.json` file in the directory where you run Claude Code:
   "mcpServers": {
     "runway": {
       "command": "uvx",
-      "args": ["--from", "runway-mcp==0.4.1", "runway-mcp"]
+      "args": ["--from", "runway-mcp==0.5.0", "runway-mcp"]
     }
   }
 }
@@ -327,6 +327,7 @@ the server only persists what Claude gives it.
 
 | Tool | Status |
 |------|--------|
+| `runway_status` | Working — whether setup is done, what Runway holds, and its settings |
 | `analyze_job` | Working — loads your general resume, a scoring guide, and a live work-authorization check |
 | `save_job_analysis` | Working — persists an analyzed job (upserts by id, then by url) |
 | `get_job` | Working — retrieves one job by id/url/custom_title, with linked resume version summaries |
@@ -341,11 +342,21 @@ the server only persists what Claude gives it.
 
 ## Tools
 
+### `runway_status() -> RunwayStatus`
+
+Read-only. One small call that answers "is Runway set up, what does it hold, and how is it
+configured?": the installed version, the database file in use, `setup.ready` and
+`setup.next_step` (`"save_resume"`, then `"declare_countries"`, then `null`, the same order
+`analyze_job` checks), the general resume's label and date, the declared countries, job
+counts by status, and the settings. It never returns resume or posting text, so it stays
+small however many jobs you have. `warnings` lists anything worth knowing that isn't an error,
+such as an invalid setting that fell back to its default.
+
 ### `analyze_job(title: str, company: str, country: str, url: str | None = None, custom_title: str | None = None) -> AnalyzeJobResult`
 
 Read-only — writes nothing. Loads your **general resume** and a scoring guide so Claude can
-score the match against the job posting text already in this conversation (the server never
-fetches it). Also runs a live work-authorization comparison for `country` against your current
+score the match against the job posting text in this conversation (pasted, or opened by Claude
+from a link; the server itself never fetches anything). Also runs a live work-authorization comparison for `country` against your current
 declaration.
 
 Preconditions, checked in order:
