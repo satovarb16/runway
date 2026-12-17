@@ -1,11 +1,25 @@
 {
   "name": "runway",
-  "description": "A memory for your job hunt: which jobs you applied to, what state each is in, and which resume version you sent — plus a live work-authorization warning.",
+  "description": "A memory for your job hunt: which jobs you applied to, what state each is in, and which resume version you sent \u2014 plus a live work-authorization warning.",
   "version": "0.4.1",
   "author": {
     "name": "satovarb"
   },
   "homepage": "https://github.com/satovarb16/runway",
   "repository": "https://github.com/satovarb16/runway",
-  "license": "MIT"
+  "license": "MIT",
+  "userConfig": {
+    "db_path": {
+      "type": "string",
+      "title": "Database file",
+      "description": "Absolute path to the database file. Leave empty for ~/.config/runway-mcp/runway.db",
+      "default": ""
+    },
+    "follow_up_after_days": {
+      "type": "number",
+      "title": "Follow up after (days)",
+      "description": "How long an application waits before /runway:review suggests a follow-up",
+      "default": 10
+    }
+  }
 }

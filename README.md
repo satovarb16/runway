@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Runway is a memory for your job hunt. You paste a job description into the conversation;
+Runway is a memory for your job hunt. You paste a job description (or share its link);
 Claude scores it, tailors a resume, and Runway remembers which jobs you applied to, what
 state each one is in, and — the part that matters most — **which resume version you sent for
 each job**. Ask "did I apply to Datadog?" months later and get back "yes, and here's the exact
@@ -111,6 +111,34 @@ Run `/mcp` in Claude Code. If `runway` shows as failed, the usual cause is a mis
 (see above): install it and restart Claude Code. The first start after installing or
 updating downloads the server, which can take a few seconds.
 
+## Getting started: four commands
+
+The plugin adds four commands. You can type them, or just say what you want and Claude picks
+the right one.
+
+| Command | Use it when you say... | What it does |
+|---|---|---|
+| `/runway:start` | "help", "how do I start", "what's in Runway" | Sets up Runway (your resume, then your countries), or shows what it holds |
+| `/runway:evaluate` | a pasted posting or a job link, "should I apply?" | Scores the job against your resume, asks before saving it, tailors on request |
+| `/runway:log` | "I applied yesterday", "I got an interview", "they rejected me" | Finds the job and records the new status with the date it happened |
+| `/runway:review` | "what should I follow up on?" | Groups active applications into follow up now, waiting, and possibly ghosted |
+
+Start with `/runway:start`. It walks you through the two steps below, one at a time. Nothing is
+saved or changed without asking you first, and deleting a job is never part of a command.
+
+### Settings
+
+Change them with `/plugin configure runway@satovarb`, then restart Claude Code.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Database file | `~/.config/runway-mcp/runway.db` | Where your data lives. Must be an absolute path; a folder gets `runway.db` added. |
+| Follow up after (days) | `10` | How long an application waits before `/runway:review` suggests a follow-up |
+
+Changing the database file starts a new, empty database at that path. Your data is **not**
+moved: to keep it, copy the old file to the new path first. `runway_status` (or
+`/runway:start`) shows which file is in use.
+
 ## Step 0 (required): save your resume
 
 **Do this once before anything else.** `analyze_job` needs a stored resume — without one
@@ -166,21 +194,24 @@ of three outcomes in `work_authorization.status`:
 
 The warning is advisory only — it never blocks `analyze_job` from returning a result.
 
-## Usage: paste a job, don't link one
+## Usage: paste a job, or share its link
 
-Runway never fetches a job posting. Paste the description into the conversation, and
-Claude extracts what it needs:
+Paste the description into the conversation, or share the link and Claude opens the page with
+its own web tool. The Runway server itself never fetches anything. If the page can't be read
+(a login wall such as LinkedIn, or an expired posting), Claude asks you to paste it instead;
+it never scores a job from a link or a title alone.
 
 ```
-You: "Evaluate this for me — [paste the full job description]"
+You: "Evaluate this for me — [paste the full job description, or a link]"
 Claude:
-  1. Extracts title, company, and country from the pasted text
+  1. Extracts title, company, and country from the posting text
   2. analyze_job(title=..., company=..., country=..., url=<link, if you have one>)
      → your general resume + a scoring guide + a work-authorization check
   3. Scores the match against the posting text already in this conversation
      → APPLY / CONSIDER / SKIP + reasoning
-  4. If APPLY or CONSIDER: tailors your resume and saves it
+  4. Asks before saving the job
      → save_job_analysis(..., jd_text=<the full posting>) returns an id
+  5. If APPLY or CONSIDER, offers to tailor your resume
      → save_resume_version(..., job_id=<that id>)
 ```
 
@@ -261,8 +292,9 @@ nothing to configure.
 **Schema upgrades are automatic, additive, and run once.** When a release adds something to
 the database schema, the first tool call after upgrading applies it to your existing file
 inside a single transaction and stamps the new schema version, so it never runs twice.
-Upgrades only ever *add* — nothing is dropped, rewritten, or reordered, and your rows are
-never touched. Going the other way is refused rather than attempted: a database written by a
+Upgrades only ever *add*: nothing is dropped or reordered, and values you saved are never
+changed. When an upgrade adds a column, it may fill that column for existing rows (0.4.1 marks
+each resume version general or tailored this way). Going the other way is refused rather than attempted: a database written by a
 **newer** runway-mcp than the one you're running raises an error telling you to upgrade the
 package, because the file is fine and silently rewriting it to an older shape is not.
 

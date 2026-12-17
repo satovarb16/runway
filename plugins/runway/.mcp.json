@@ -6,7 +6,11 @@
         "--from",
         "runway-mcp==0.4.1",
         "runway-mcp"
-      ]
+      ],
+      "env": {
+        "RUNWAY_DB_PATH": "${user_config.db_path}",
+        "RUNWAY_FOLLOW_UP_DAYS": "${user_config.follow_up_after_days}"
+      }
     }
   }
 }
