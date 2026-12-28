@@ -93,8 +93,8 @@
       "description": "How your search is going: jobs by status, applications per week, interview rate, median days to a reply, and what's past your follow-up window."
     },
     {
-      "name": "render_dashboard",
-      "description": "Write those numbers to a small offline HTML dashboard next to your database and return its path."
+      "name": "show_dashboard",
+      "description": "Show your job-search dashboard: inside the chat in Claude Desktop, and as an offline HTML file next to your database."
     }
   ],
   "compatibility": {

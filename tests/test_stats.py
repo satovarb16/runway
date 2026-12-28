@@ -11,7 +11,7 @@ import pytest
 
 from tools._db import connect
 from tools.jobs_store import save_job_analysis, set_application_status
-from tools.stats import dashboard_data, job_stats, render_dashboard, render_html
+from tools.stats import dashboard_data, job_stats, show_dashboard, render_html
 
 _TEMPLATE = Path(__file__).parent.parent / "tools" / "templates" / "dashboard.html"
 
@@ -128,23 +128,23 @@ def test_the_page_stays_small_at_300_jobs(db_path):
     assert len(render_html(job_stats()).encode()) < 100_000
 
 
-# --- render_dashboard ----------------------------------------------------------
+# --- show_dashboard ----------------------------------------------------------
 
 
 def test_default_path_is_next_to_the_database(db_path):
-    result = render_dashboard()
+    result = show_dashboard()
     assert result.success
     assert Path(result.path) == db_path.parent / "dashboard.html"
     assert Path(result.path).read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
 
 
 def test_a_relative_path_is_refused(db_path):
-    result = render_dashboard(path="dash.html")
+    result = show_dashboard(path="dash.html")
     assert not result.success and result.error == "invalid_input"
 
 
 def test_a_folder_path_gets_dashboard_html(db_path, tmp_path):
-    result = render_dashboard(path=str(tmp_path / "out"))
+    result = show_dashboard(path=str(tmp_path / "out"))
     assert result.path == str(tmp_path / "out" / "dashboard.html")
 
 
@@ -202,7 +202,7 @@ def test_renders_without_errors(db_path, scheme, jobs):
             "applied",
             15 + n % 40,
         )
-    result = render_dashboard()
+    result = show_dashboard()
     errors, info = _render(Path(result.path), scheme)
     assert errors == []
     assert info["tiles"] == 5 and info["bars"] == 8
@@ -215,3 +215,127 @@ def test_renders_without_errors(db_path, scheme, jobs):
         assert info["attention_rows"] >= 2
     if jobs == 1:
         assert "</script><img" in info["attention_text"]  # shown as text
+
+
+# --- inside the chat (MCP Apps) ------------------------------------------------
+
+
+def _listed_tool(name: str):
+    import asyncio
+
+    import server
+
+    return next(t for t in asyncio.run(server.mcp.list_tools()) if t.name == name)
+
+
+def test_show_dashboard_points_hosts_at_the_app_page():
+    tool = _listed_tool("show_dashboard")
+    assert tool.meta == {"ui": {"resourceUri": "ui://runway/dashboard"}}
+
+
+def test_the_app_page_is_served_with_the_app_mime_type():
+    import asyncio
+
+    import server
+
+    (resource,) = [
+        r
+        for r in asyncio.run(server.mcp.list_resources())
+        if str(r.uri) == "ui://runway/dashboard"
+    ]
+    assert resource.mimeType == "text/html;profile=mcp-app"
+    (content,) = asyncio.run(server.mcp.read_resource("ui://runway/dashboard"))
+    page = content.content
+    assert '<script id="runway-data" type="application/json">null</script>' in page
+    assert "globalThis.runwayApps = { App:" in page
+    assert "<!--RUNWAY_SDK-->" not in page
+
+
+def test_the_file_page_carries_no_app_code(db_path):
+    html = (Path(show_dashboard().path)).read_text(encoding="utf-8")
+    assert "runwayApps = {" not in html and "RUNWAY_SDK" not in html
+    assert len(html.encode()) < 100_000
+
+
+def test_the_vendored_bundle_is_the_published_one():
+    """templates/ext-apps-app-with-deps-2.2.0.js is @modelcontextprotocol/ext-apps 2.2.0's
+    dist/src/app-with-deps.js, unchanged. Replace both together when upgrading."""
+    import hashlib
+
+    bundle = (
+        Path(__file__).parent.parent
+        / "tools"
+        / "templates"
+        / "ext-apps-app-with-deps-2.2.0.js"
+    )
+    digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
+    assert digest == "be6f5bafeff83ef89d8722df37714f462e87704cd9ed9ea01e9cb289ae40b3f2"
+    assert (bundle.parent / "EXT_APPS_LICENSE").exists()
+
+
+_HOST = """<!DOCTYPE html><html><body>
+<iframe id="f" src="app.html" style="width:1100px;height:1400px"></iframe>
+<script>
+const RESULT = %s;
+window.seen = [];
+const frame = document.getElementById('f');
+window.addEventListener('message', (e) => {
+  if (e.source !== frame.contentWindow) return;
+  const m = e.data; window.seen.push(m.method || 'response');
+  if (m.method === 'ui/initialize') {
+    frame.contentWindow.postMessage({jsonrpc: '2.0', id: m.id, result: {
+      protocolVersion: m.params.protocolVersion, hostInfo: {name: 'test-host', version: '1'},
+      hostCapabilities: {}, hostContext: {}}}, '*');
+  } else if (m.method === 'ui/notifications/initialized') {
+    frame.contentWindow.postMessage({jsonrpc: '2.0', method: 'ui/notifications/tool-result',
+      params: {content: [], structuredContent: RESULT}}, '*');
+  }
+});
+</script></body></html>"""
+
+
+def test_inside_a_chat_the_page_draws_the_tool_result(db_path, tmp_path):
+    """A minimal host speaks the MCP Apps handshake to the real in-chat page."""
+    import asyncio
+    import json
+
+    import server
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    for n in range(3):
+        _log(_job(n), "applied", 20 + n)
+    _blocks, structured = asyncio.run(server.mcp.call_tool("show_dashboard", {}))
+    (content,) = asyncio.run(server.mcp.read_resource("ui://runway/dashboard"))
+    (tmp_path / "app.html").write_text(content.content, encoding="utf-8")
+    (tmp_path / "host.html").write_text(
+        _HOST % json.dumps(structured), encoding="utf-8"
+    )
+
+    errors: list[str] = []
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.environ.get("RUNWAY_CHROMIUM") or None
+        )
+        page = browser.new_page()
+        page.on(
+            "console", lambda m: errors.append(m.text) if m.type == "error" else None
+        )
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on(
+            "request",
+            lambda r: (
+                errors.append("request " + r.url)
+                if not r.url.startswith("file:")
+                else None
+            ),
+        )
+        page.goto((tmp_path / "host.html").as_uri())
+        frame = page.frame_locator("#f")
+        frame.locator("#figures .tile.hero .value").wait_for(timeout=10_000)
+        hero = frame.locator("#figures .tile.hero .value").inner_text()
+        tiles = frame.locator("#figures .tile").count()
+        seen = page.evaluate("window.seen")
+        browser.close()
+    assert errors == []
+    assert seen[:2] == ["ui/initialize", "ui/notifications/initialized"]
+    assert tiles == 5 and hero == "3"

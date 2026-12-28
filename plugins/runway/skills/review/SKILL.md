@@ -15,7 +15,7 @@ description: Review the user's job search in Runway and say what needs attention
    - **Waiting:** N days or fewer.
    - **Possibly ghosted:** more than 3×N days quiet.
    For each job: title, company, status, days quiet.
-5. For "how's my search going", call `job_stats`: applications per week, interview rate, median days to a reply. If `small_sample` is true, say the rates are early. Then offer: "Want to see it as a dashboard?" On yes, call `render_dashboard` and open the file it returns (or give the path).
+5. For "how's my search going", call `job_stats`: applications per week, interview rate, median days to a reply. If `small_sample` is true, say the rates are early. Then offer: "Want to see it as a dashboard?" On yes, call `show_dashboard`. Where the chat can show it (Claude Desktop), it appears in the conversation; otherwise open the file it returns, or give the path.
 6. **Suggest, never apply.** For example: "Mark these 3 as `ghosted`?". Change statuses only after an explicit yes, and only the jobs they agreed to.
 7. If asked, draft a short follow-up message for one job. Runway stores nothing for this.
 

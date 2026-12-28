@@ -650,8 +650,17 @@
       }
     },
     {
-      "name": "render_dashboard",
-      "description": "Write the same numbers as job_stats to an HTML page and return its path (default: dashboard.html next to the database). Offline, fixed layout. Offer to open it; it changes no data.",
+      "name": "get_work_authorization",
+      "description": "The countries the user has declared they may legally work in, as they wrote them. declared=false means never declared.",
+      "inputSchema": {
+        "properties": {},
+        "title": "get_work_authorizationArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "show_dashboard",
+      "description": "Show the job-search dashboard (the job_stats numbers on one page). Writes it to an HTML file and returns the path; hosts that support MCP Apps also show it in the chat. Offline, fixed layout, changes no data. If it didn't appear in the chat, offer to open the file.",
       "inputSchema": {
         "properties": {
           "path": {
@@ -667,16 +676,7 @@
             "title": "Path"
           }
         },
-        "title": "render_dashboardArguments",
-        "type": "object"
-      }
-    },
-    {
-      "name": "get_work_authorization",
-      "description": "The countries the user has declared they may legally work in, as they wrote them. declared=false means never declared.",
-      "inputSchema": {
-        "properties": {},
-        "title": "get_work_authorizationArguments",
+        "title": "show_dashboardArguments",
         "type": "object"
       }
     }

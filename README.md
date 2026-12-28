@@ -369,7 +369,7 @@ the server only persists what Claude gives it.
 | `set_work_authorization` | Working — declares the countries you may legally work in, or adds or removes one |
 | `get_work_authorization` | Working — reads back the countries you declared |
 | `job_stats` | Working — counts, weekly applications, interview rate, time to reply, what's overdue |
-| `render_dashboard` | Working — writes those numbers to an offline HTML page |
+| `show_dashboard` | Working — shows those numbers as a page: in the chat in Claude Desktop, and as an offline HTML file |
 | `set_general_resume` | Working — pins which general resume jobs are scored against |
 
 ## Tools
@@ -597,13 +597,15 @@ offer or a rejection), and the applications past your follow-up window, marked `
 `possibly_ghosted` (more than three times the window). `small_sample` is true under 5
 applications, when rates say little.
 
-### `render_dashboard(path: str | None = None) -> RenderDashboardResult`
+### `show_dashboard(path: str | None = None) -> ShowDashboardResult`
 
-Writes the same numbers to one HTML page and returns its path; by default `dashboard.html`
-next to your database. The page is fixed (headline numbers, applications per week, where
-every job stands, what needs attention), follows your system's light or dark mode, has "Show
-as table" under each chart, and works offline: no scripts, fonts or images are loaded from
-anywhere. It changes no data.
+Shows the same numbers as `job_stats` on one page. **In Claude Desktop** the page appears inside
+the conversation (it's an [MCP App](https://modelcontextprotocol.io/extensions/apps)). **Everywhere**,
+including Claude Code in a terminal, it's also written to an HTML file and the path is returned;
+by default `dashboard.html` next to your database. The page is fixed (headline numbers,
+applications per week, where every job stands, what needs attention), follows your system's
+light or dark mode, has "Show as table" under each chart, and loads nothing from anywhere: the
+in-chat version carries the official MCP Apps client inside it. It changes no data.
 
 ## Tool vs. reasoning boundary
 

@@ -1,14 +1,21 @@
-"""job_stats and render_dashboard: how the search is going, in numbers and on one page.
+"""job_stats and show_dashboard: how the search is going, in numbers and on one page.
 
 Both come from one function, so the chat answer and the page can never
 disagree. The page is a fixed template shipped with the package; the server
-only replaces its JSON data block. No chart library, no web fonts, no network:
+only fills its JSON data block. No chart library, no web fonts, no network:
 it opens from disk and works offline.
+
+The same template is also an MCP App (io.modelcontextprotocol/ui): hosts that
+support it, such as Claude Desktop, show it inside the chat. For that, the
+official ext-apps client bundle is inlined, unchanged, from the package
+(templates/ext-apps-app-with-deps-2.2.0.js, Apache-2.0/MIT, see
+templates/EXT_APPS_LICENSE), so even the in-chat page loads nothing.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import statistics
 from datetime import date, datetime, timedelta, timezone
@@ -44,6 +51,11 @@ _WEEKS = 8
 _ATTENTION_ROWS = 8
 _SMALL_SAMPLE = 5
 _TEMPLATE_MARKER = "/*RUNWAY_DATA*/{}"
+_SDK_MARKER = "<!--RUNWAY_SDK-->"
+_SDK_FILE = "templates/ext-apps-app-with-deps-2.2.0.js"
+_SDK_EXPORTS = re.compile(r"export\s*\{([^}]*)\}\s*;?\s*$")
+DASHBOARD_URI = "ui://runway/dashboard"
+APP_MIME_TYPE = "text/html;profile=mcp-app"
 
 
 class WeekCount(BaseModel):
@@ -87,10 +99,12 @@ class JobStats(BaseModel):
     message: str | None = None
 
 
-class RenderDashboardResult(BaseModel):
+class ShowDashboardResult(BaseModel):
     success: bool
-    path: str | None = None
-    stats: JobStats | None = None
+    path: str | None = None  # the HTML file, written every time
+    # The page's numbers. Hosts that show MCP Apps hand this to the in-chat
+    # page as structuredContent; elsewhere it's the same summary in text.
+    dashboard: dict | None = None
     error: str | None = None  # "invalid_input" | "corrupt" | "write_error"
     message: str | None = None
 
@@ -267,23 +281,66 @@ def _safe_json(data: dict) -> str:
     )
 
 
-def render_html(stats: JobStats) -> str:
-    template = (
+def _template() -> str:
+    return (
         resources.files("tools")
         .joinpath("templates/dashboard.html")
         .read_text(encoding="utf-8")
     )
-    if template.count(_TEMPLATE_MARKER) != 1:
-        raise ValueError("dashboard template has no single data marker")
-    return template.replace(_TEMPLATE_MARKER, _safe_json(dashboard_data(stats)))
 
 
-def render_dashboard(path: str | None = None) -> RenderDashboardResult:
-    """Write the dashboard to an HTML file and return its path.
+def _sdk_script() -> str:
+    """The ext-apps bundle as an inline module, with its App class published.
 
-    Default location: dashboard.html next to the database. The page is
+    An inline module can't import another, and the bundle names App only in
+    its closing export statement. So the bundle is inlined as published and
+    one line after it puts that binding on globalThis, where the page's own
+    module (which runs next, modules run in order) picks it up.
+    """
+    sdk = resources.files("tools").joinpath(_SDK_FILE).read_text(encoding="utf-8")
+    if "</script" in sdk.lower() or "<!--" in sdk:
+        raise ValueError("the ext-apps bundle cannot be inlined into a script element")
+    exports = _SDK_EXPORTS.search(sdk)
+    if exports is None:
+        raise ValueError("the ext-apps bundle does not end in an export statement")
+    names = {}
+    for pair in exports.group(1).split(","):
+        local, _, exported = pair.strip().partition(" as ")
+        names[(exported or local).strip()] = local.strip()
+    if "App" not in names:
+        raise ValueError("the ext-apps bundle does not export App")
+    return (
+        f'<script type="module">\n{sdk}\n'
+        f"globalThis.runwayApps = {{ App: {names['App']} }};\n</script>"
+    )
+
+
+def _fill(template: str, marker: str, value: str) -> str:
+    if template.count(marker) != 1:
+        raise ValueError(f"dashboard template must contain {marker!r} exactly once")
+    return template.replace(marker, value)
+
+
+def render_html(stats: JobStats) -> str:
+    """The standalone page: numbers in the data block, no app code."""
+    page = _fill(_template(), _TEMPLATE_MARKER, _safe_json(dashboard_data(stats)))
+    return _fill(page, _SDK_MARKER, "")
+
+
+def app_html() -> str:
+    """The in-chat page: no numbers of its own; they arrive as the tool result."""
+    page = _fill(_template(), _TEMPLATE_MARKER, "null")
+    return _fill(page, _SDK_MARKER, _sdk_script())
+
+
+def show_dashboard(path: str | None = None) -> ShowDashboardResult:
+    """Show the dashboard: inside the chat where the host supports it, and as a file.
+
+    Always writes the HTML file and returns its path (default: dashboard.html
+    next to the database). Hosts that show MCP Apps (Claude Desktop) also
+    render it in the conversation from the `dashboard` numbers. The page is
     fixed: headline numbers, applications per week, where every job stands,
-    and what needs attention. It works offline and loads nothing.
+    and what needs attention. It works offline and changes no data.
     This tool NEVER raises.
     """
     if path is None or not path.strip():
@@ -291,16 +348,16 @@ def render_dashboard(path: str | None = None) -> RenderDashboardResult:
     else:
         target = Path(path.strip()).expanduser()
         if not target.is_absolute():
-            return RenderDashboardResult(
+            return ShowDashboardResult(
                 success=False,
                 error="invalid_input",
                 message=f"path must be absolute, got {path!r}.",
             )
-        if target.suffix.lower() != ".html":
-            target = target / "dashboard.html" if target.suffix == "" else target
+        if target.suffix == "":
+            target = target / "dashboard.html"
     stats = job_stats()
     if not stats.success:
-        return RenderDashboardResult(
+        return ShowDashboardResult(
             success=False, error=stats.error, message=stats.message
         )
     try:
@@ -308,7 +365,7 @@ def render_dashboard(path: str | None = None) -> RenderDashboardResult:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(html, encoding="utf-8")
     except (OSError, ValueError) as exc:
-        return RenderDashboardResult(
-            success=False, error="write_error", message=str(exc)
-        )
-    return RenderDashboardResult(success=True, path=str(target), stats=stats)
+        return ShowDashboardResult(success=False, error="write_error", message=str(exc))
+    return ShowDashboardResult(
+        success=True, path=str(target), dashboard=dashboard_data(stats)
+    )

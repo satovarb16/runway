@@ -22,7 +22,13 @@ from tools.resumes import (
     save_resume_version,
     set_general_resume,
 )
-from tools.stats import job_stats, render_dashboard
+from tools.stats import (
+    APP_MIME_TYPE,
+    DASHBOARD_URI,
+    app_html,
+    job_stats,
+    show_dashboard,
+)
 from tools.status import package_version, runway_status
 from tools.work_auth import get_work_authorization, set_work_authorization
 
@@ -184,14 +190,6 @@ _TOOLS = [
         "means under 5 applications: say the rates are early.",
     ),
     (
-        render_dashboard,
-        "Write the dashboard",
-        _WRITE_IDEMPOTENT,
-        "Write the same numbers as job_stats to an HTML page and return its path "
-        "(default: dashboard.html next to the database). Offline, fixed layout. Offer to "
-        "open it; it changes no data.",
-    ),
-    (
         get_work_authorization,
         "Read work authorization",
         _READ,
@@ -202,6 +200,32 @@ _TOOLS = [
 
 for fn, title, annotations, description in _TOOLS:
     mcp.tool(title=title, description=description, annotations=annotations)(fn)
+
+# The dashboard is also an MCP App: hosts that support MCP Apps (Claude Desktop)
+# render ui://runway/dashboard inside the chat with this tool's result. Everywhere
+# else the result is text and the HTML file it writes.
+mcp.tool(
+    title="Show the dashboard",
+    description=(
+        "Show the job-search dashboard (the job_stats numbers on one page). Writes it to "
+        "an HTML file and returns the path; hosts that support MCP Apps also show it in "
+        "the chat. Offline, fixed layout, changes no data. If it didn't appear in the "
+        "chat, offer to open the file."
+    ),
+    annotations=_WRITE_IDEMPOTENT,
+    meta={"ui": {"resourceUri": DASHBOARD_URI}},
+)(show_dashboard)
+
+
+@mcp.resource(
+    DASHBOARD_URI,
+    name="dashboard",
+    title="Runway dashboard",
+    description="The page show_dashboard renders inside the chat.",
+    mime_type=APP_MIME_TYPE,
+)
+def dashboard_app() -> str:
+    return app_html()
 
 
 def main() -> None:

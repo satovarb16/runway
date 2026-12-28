@@ -122,11 +122,15 @@ td.num, th.num { text-align: right; }
 <div id="tip" role="status" aria-live="polite"></div>
 </div>
 
-<!-- Runway writes only the data block above; everything else is fixed. -->
+<!-- Runway fills only the data block above (and, inside a chat, the app bundle); everything else is fixed. -->
 <script id="runway-data" type="application/json">/*RUNWAY_DATA*/{}</script>
 
-<script>
-const D = JSON.parse(document.getElementById('runway-data').textContent);
+<!--RUNWAY_SDK-->
+<script type="module">
+// One page, two ways in. Opened as a file, it reads the data block above.
+// Shown inside a chat (MCP Apps, e.g. Claude Desktop), the block is null and
+// the numbers arrive as the show_dashboard result's structuredContent.
+function render(D) {
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs = {}, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 const h = (tag, attrs = {}, text) => { const e = document.createElement(tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
@@ -245,6 +249,21 @@ hBars('skills', D.skills, 'skill', 'n', 'jobs');
   document.getElementById('attention').append(t);
   if (D.attention_more > 0) document.getElementById('attention').append(h('p', {class: 'sub'}, `and ${D.attention_more} more`));
 })();
+}
+
+const initial = JSON.parse(document.getElementById('runway-data').textContent);
+if (initial) {
+  render(initial);
+} else if (globalThis.runwayApps) {
+  const app = new globalThis.runwayApps.App(
+    {name: 'runway-dashboard', version: '1.0.0'}, {}, {autoResize: true});
+  let shown = false;
+  app.ontoolresult = (params) => {
+    const data = params && params.structuredContent && params.structuredContent.dashboard;
+    if (data && !shown) { shown = true; render(data); }
+  };
+  app.connect();
+}
 </script>
 </body>
 </html>

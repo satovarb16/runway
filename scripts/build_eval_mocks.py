@@ -45,7 +45,7 @@ Rules the real server follows:
   applied), weekly (8 weeks: week_start, applied), follow_up_after_days and
   needs_attention (id, company, title, status, days_quiet, group follow_up or
   possibly_ghosted), all consistent with the starting data.
-- render_dashboard returns success and path "/home/user/.config/runway-mcp/dashboard.html"
+- show_dashboard returns success and path "/home/user/.config/runway-mcp/dashboard.html"
   plus the same stats.
 - set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
