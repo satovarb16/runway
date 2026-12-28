@@ -6,9 +6,24 @@ a PR sent back to you.
 ## Setup
 
 ```bash
+git clone https://github.com/satovarb16/runway
+cd runway
 pip install -e ".[dev]"
 pre-commit install       # ruff lint + format, before every commit
 ```
+
+To run your checkout instead of the PyPI release, use `python -m server` in place of the
+`uvx` command and its `--from` arguments in your `.mcp.json`, and add
+`"cwd": "/path/to/runway"`.
+
+Where things are: the user guide is the [README](README.md); the technical docs are in
+[`docs/`](docs/README.md), including the [tool reference](docs/reference/tools.md) and
+[how it works](docs/how-it-works.md).
+
+Tests: `pytest -m contract` (fast output-shape tests), `pytest -m integration` (server
+registration), `pytest` (everything). How Claude *uses* Runway is measured by the plugin eval
+suite, [`plugins/runway/evals`](plugins/runway/evals/README.md); it runs real Claude sessions,
+so it costs money and isn't part of CI.
 
 ## Before you open a PR
 
@@ -17,6 +32,19 @@ uv run --extra dev pytest -q
 ruff check . && ruff format --check .
 claude plugin validate .
 ```
+
+**If you touch the dashboard** (`tools/stats.py`, `tools/templates/`), also run its browser
+tests. They render the page in Chromium in light and dark mode, and play an MCP Apps host for
+the in-chat version. CI runs them in its `dashboard` job; locally they skip unless Playwright
+is installed. It's deliberately not a package extra: the server itself never uses a browser.
+
+```bash
+uv run --extra dev --with playwright pytest tests/test_stats.py
+```
+
+If Playwright can't find its browser, point it at one you have with
+`RUNWAY_CHROMIUM=/path/to/chrome`. After a visible change, re-render the README images
+(`docs/images/README.md`).
 
 Conventional commit messages (`feat:`, `fix:`, `docs:`, `refactor!:`). No AI attribution
 lines in commits.

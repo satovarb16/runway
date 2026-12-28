@@ -1,12 +1,18 @@
 # Pending: things that couldn't be done from the cloud session
 
-These steps were blocked, not skipped. The cloud session's GitHub access only allows pushes
+These steps were blocked from the cloud session, not skipped. The cloud session's GitHub access only allows pushes
 to its working branch (`claude/sharp-hypatia-co6sdn`): pushing a tag and creating one through
 the GitHub API were both refused (HTTP 403, "Write access to this GitHub API path is not
 permitted through this proxy"). Try again from a session or a clone that can push tags and
 to `master`. Tick each item off here when it's done.
 
 ## Release 0.6.0 (decided Dec 28: skip 0.5.0)
+
+**Done on Dec 28, 2026.** Released from the GitHub website (tag `v0.6.0` on the branch, at
+`bb5442b`, which is `8926a63` plus this notes file). All Release jobs passed; PyPI has
+`runway-mcp` 0.6.0; `runway-0.6.0.mcpb` is attached to the release; PR #59 merged it into
+`master`. Checked after publishing: `uvx --from runway-mcp==0.6.0 runway-mcp` starts, reports
+0.6.0 with 15 tools, and answers `runway_status` and `show_dashboard`.
 
 0.4.1 and 0.5.0 are never published on their own: 0.6.0 contains both. The release commit
 is **`8926a63`** on `claude/sharp-hypatia-co6sdn`: the 0.6.0 code (`f78dfd5`) plus the README
@@ -16,7 +22,7 @@ passes, `claude plugin validate` passes for the repo and the plugin, a wheel bui
 works from a clean install, and `master` can fast-forward to it. The 8 eval cases 0.6.0
 changes pass (`plugins/runway/evals/README.md`).
 
-- [ ] **Tag and publish** from your own clone (below), or on GitHub: Releases → Draft a new
+- [x] **Tag and publish** from your own clone (below), or on GitHub: Releases → Draft a new
   release → tag `v0.6.0` → Target: **Recent commits** → `8926a63` → Publish. Either one
   starts the Release workflow: tests, then the PyPI upload,
   then the `desktop-extension` job, which attaches `runway-0.6.0.mcpb` to the GitHub release.
@@ -25,11 +31,11 @@ changes pass (`plugins/runway/evals/README.md`).
   git tag v0.6.0 8926a63
   git push origin v0.6.0
   ```
-- [ ] **Wait for `publish` and `desktop-extension` to go green** (Actions → Release), and
+- [x] **Wait for `publish` and `desktop-extension` to go green** (Actions → Release), and
   check the `.mcpb` is attached to the release. PyPI must have `runway-mcp==0.6.0` before the
   next step, or every install gets a pin to a version that doesn't exist yet (`RELEASING.md`,
   step 5).
-- [ ] **Merge `8926a63` into `master`, not the whole branch.** Later commits on the branch are
+- [x] **Merge `8926a63` into `master`, not the whole branch.** Later commits on the branch are
   0.7.0 work whose skills may not match the 0.6.0 server.
   ```
   git checkout master && git pull
@@ -39,7 +45,7 @@ changes pass (`plugins/runway/evals/README.md`).
 - [ ] **Run the evals against the real server** once 0.6.0 is on PyPI. The pre-release runs
   used mocks, because the pinned version didn't exist yet. Record it in
   `plugins/runway/evals/README.md`.
-- [ ] **Write the GitHub release notes** for v0.6.0. Since it's the first release after 0.4.0,
+- [x] **Write the GitHub release notes** for v0.6.0. Since it's the first release after 0.4.0,
   they cover three: from 0.4.1, the general resume survives `delete_job`; from 0.5.0, the four
   commands, two settings, job links and opt-in tailoring; from 0.6.0, real event dates, work
   authorization you can read and change (and `region`), `list_jobs` at real size, one record
