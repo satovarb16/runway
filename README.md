@@ -10,6 +10,22 @@ state each one is in, and — the part that matters most — **which resume vers
 each job**. Ask "did I apply to Datadog?" months later and get back "yes, and here's the exact
 resume you sent."
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/week-dark.png">
+  <img alt="A week with Runway: on Monday you share your CV and countries; on Tuesday Claude scores a job link 72 out of 100 and saves a tailored resume; on Thursday you say you applied yesterday and Runway records Wednesday's date; three weeks later Runway tells you what's gone quiet and which resume you sent." src="docs/images/week-light.png" width="100%">
+</picture>
+
+**See how it's going.** Ask "how's my search going?" and Claude answers with the numbers and
+offers a dashboard: applications per week, where every job stands, and what's gone quiet. In
+Claude Desktop it appears right in the conversation; in Claude Code it opens as a page.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="The Runway dashboard: 34 applications sent, 4 interviewing, a 12% interview rate and a median of 3.5 days to a reply; a weekly bar chart of applications over 8 weeks; a bar per status; and a table of applications that need a follow-up." src="docs/images/dashboard-light.png" width="100%">
+</picture>
+
+<sub>Sample data. Everything stays in one file on your computer; the server never goes online.</sub>
+
 ## Quick install
 
 ### Option A: Claude Code plugin (recommended — two commands)
@@ -349,6 +365,15 @@ The server never reads, writes, or deletes `profile.json` — delete it yourself
 migrated by hand.
 
 ## How it works
+
+```mermaid
+flowchart LR
+    you(["You"]) <-->|"chat"| claude["Claude<br/>reads postings, scores, tailors, drafts"]
+    claude -->|"opens a job link<br/>with its own web tool"| web["Job posting<br/>(a web page)"]
+    claude <-->|"runway commands and tools"| server["Runway server<br/>stores and shapes, never goes online"]
+    server <--> db[("runway.db<br/>on your computer")]
+    server -.->|"show_dashboard"| page["Dashboard<br/>in the chat or as a page"]
+```
 
 Claude Code launches this server over stdio and calls its tools when relevant. You don't
 invoke the tools directly — Claude decides when to call them based on the conversation.
