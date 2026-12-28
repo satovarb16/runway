@@ -9,28 +9,31 @@ to `master`. Tick each item off here when it's done.
 ## Release 0.6.0 (decided Dec 28: skip 0.5.0)
 
 0.4.1 and 0.5.0 are never published on their own: 0.6.0 contains both. The release commit
-is **`f78dfd5`** on `claude/sharp-hypatia-co6sdn`. At that commit: all six version sites
+is **`8926a63`** on `claude/sharp-hypatia-co6sdn`: the 0.6.0 code (`f78dfd5`) plus the README
+visuals, which only add docs. At that commit: all six version sites
 say 0.6.0, 442 tests pass (plus 7 browser tests that need Playwright, also passing), lint
 passes, `claude plugin validate` passes for the repo and the plugin, a wheel built from it
 works from a clean install, and `master` can fast-forward to it. The 8 eval cases 0.6.0
 changes pass (`plugins/runway/evals/README.md`).
 
-- [ ] **Tag and publish.** This starts the Release workflow: tests, then the PyPI upload,
+- [ ] **Tag and publish** from your own clone (below), or on GitHub: Releases → Draft a new
+  release → tag `v0.6.0` → Target: **Recent commits** → `8926a63` → Publish. Either one
+  starts the Release workflow: tests, then the PyPI upload,
   then the `desktop-extension` job, which attaches `runway-0.6.0.mcpb` to the GitHub release.
   ```
   git fetch origin claude/sharp-hypatia-co6sdn
-  git tag v0.6.0 f78dfd5
+  git tag v0.6.0 8926a63
   git push origin v0.6.0
   ```
 - [ ] **Wait for `publish` and `desktop-extension` to go green** (Actions → Release), and
   check the `.mcpb` is attached to the release. PyPI must have `runway-mcp==0.6.0` before the
   next step, or every install gets a pin to a version that doesn't exist yet (`RELEASING.md`,
   step 5).
-- [ ] **Merge `f78dfd5` into `master`, not the whole branch.** Later commits on the branch are
+- [ ] **Merge `8926a63` into `master`, not the whole branch.** Later commits on the branch are
   0.7.0 work whose skills may not match the 0.6.0 server.
   ```
   git checkout master && git pull
-  git merge --ff-only f78dfd5
+  git merge --ff-only 8926a63
   git push origin master
   ```
 - [ ] **Run the evals against the real server** once 0.6.0 is on PyPI. The pre-release runs
