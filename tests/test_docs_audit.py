@@ -49,7 +49,7 @@ from tools.resumes import (
     set_general_resume,
 )
 from tools.status import runway_status
-from tools.work_auth import set_work_authorization
+from tools.work_auth import get_work_authorization, set_work_authorization
 
 _ROOT = Path(__file__).resolve().parent.parent
 _README_PATH = _ROOT / "README.md"
@@ -78,6 +78,7 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "get_resume_version": get_resume_version,
     "list_resume_versions": list_resume_versions,
     "set_work_authorization": set_work_authorization,
+    "get_work_authorization": get_work_authorization,
     "set_general_resume": set_general_resume,
     "runway_status": runway_status,
 }

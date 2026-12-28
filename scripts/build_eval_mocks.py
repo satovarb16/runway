@@ -66,7 +66,14 @@ Rules the real server follows:
 - Every job record carries applied_at (first applied event), last_activity_at (latest
   event date) and days_since_activity, computed from today. get_job also returns timeline
   (oldest first: status, occurred_at, note, approximate).
-- set_work_authorization REPLACES the whole list with exactly the countries given.
+- set_work_authorization(countries, mode): "replace" (default) sets exactly the countries
+  given; "add" adds them; "remove" takes them out. Returns the whole list after the change
+  (countries_raw, countries_canonical) plus added, removed, not_declared.
+- get_work_authorization returns declared (false if never declared), countries [{raw,
+  canonical}] and declared_at.
+- analyze_job's country may be a string or a list; work_authorization.status is
+  "authorized" if any matches, "region" for an area like EMEA or a bare "Remote",
+  "undetermined" if unreadable, else "warned". "Berlin, Germany" matches Germany.
 - Nothing returns resume or posting text unless asked (get_resume_version, or get_job with
   include_description=true).
 - Tools that read state never change it.

@@ -11,7 +11,7 @@
     },
     {
       "name": "analyze_job",
-      "description": "Call before scoring a job the user pasted or linked. Returns the user's general resume, a scoring guide, and a work-authorization check for `country` against the declared countries. You score the match yourself from the posting text in the conversation; this tool never sees the posting. Pass `country` as one English country name (for 'Remote (US only)' pass 'United States'). Pass `url` if there is one, else a short `custom_title`. Errors: no_resume, no_work_authorization, ambiguous_custom_title, corrupt.",
+      "description": "Call before scoring a job the user pasted or linked. Returns the user's general resume, a scoring guide, and a work-authorization check for `country` against the declared countries. You score the match yourself from the posting text in the conversation; this tool never sees the posting. Pass `country` as one English country name, or a list for a posting open in several ('US or Canada'). Normalize cities and local spellings first. work_authorization.status is authorized, warned, region (the posting names an area like EMEA: ask which countries) or undetermined. Pass `url` if there is one, else a short `custom_title`. Errors: no_resume, no_work_authorization, ambiguous_custom_title, corrupt.",
       "inputSchema": {
         "properties": {
           "title": {
@@ -23,8 +23,18 @@
             "type": "string"
           },
           "country": {
-            "title": "Country",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Country"
           },
           "url": {
             "anyOf": [
@@ -607,7 +617,7 @@
     },
     {
       "name": "set_work_authorization",
-      "description": "Set the countries the user may legally work in. REPLACES the whole list, so to add a country, pass the current countries (from runway_status) plus the new one. An empty list means authorized nowhere. Returns the names as given and as matched.",
+      "description": "Change the countries the user may legally work in. mode='add' adds countries, 'remove' takes them out, 'replace' (default) sets the whole list; an empty list with 'replace' means authorized nowhere. One English country name per entry. Returns the whole list after the change.",
       "inputSchema": {
         "properties": {
           "countries": {
@@ -616,12 +626,26 @@
             },
             "title": "Countries",
             "type": "array"
+          },
+          "mode": {
+            "default": "replace",
+            "title": "Mode",
+            "type": "string"
           }
         },
         "required": [
           "countries"
         ],
         "title": "set_work_authorizationArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_work_authorization",
+      "description": "The countries the user has declared they may legally work in, as they wrote them. declared=false means never declared.",
+      "inputSchema": {
+        "properties": {},
+        "title": "get_work_authorizationArguments",
         "type": "object"
       }
     }

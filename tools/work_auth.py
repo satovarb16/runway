@@ -31,7 +31,7 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, ConfigDict
 
-from tools._country import _canonical_country
+from tools._country import _canonical_country, classify_location, split_alternatives
 from tools._db import connect
 
 # Reserved key marking "set_work_authorization has been called at least
@@ -59,19 +59,38 @@ class DeclaredCountry(BaseModel):
 
 
 class SetWorkAuthorizationResult(BaseModel):
-    """Return value for set_work_authorization."""
+    """Return value for set_work_authorization: the whole list after the call."""
 
     success: bool
+    mode: str = "replace"
     countries_raw: list[str] = []
     countries_canonical: list[str] = []
+    added: list[str] = []
+    removed: list[str] = []
+    # mode="remove" names a country that wasn't declared: reported, not an error.
+    not_declared: list[str] = []
     error: str | None = None  # "invalid_input" | "corrupt" | "write_error"
+    message: str | None = None
+
+
+class GetWorkAuthorizationResult(BaseModel):
+    """Return value for get_work_authorization."""
+
+    success: bool
+    declared: bool = False  # False: never declared (analyze_job would refuse)
+    countries: list[DeclaredCountry] = []
+    declared_at: str | None = None
+    error: str | None = None  # "corrupt"
     message: str | None = None
 
 
 class WorkAuthorizationCheck(BaseModel):
     """Live comparison result embedded in AnalyzeJobResult.work_authorization.
 
-    Three outcomes, deliberately distinguishable by `status` alone (D7):
+    Four outcomes, deliberately distinguishable by `status` alone (D7).
+    "region" (0.6.0): the posting names an area such as EMEA, not a country;
+    `warning` says so and asks which countries it hires in. Never "warned".
+    The original three:
     "authorized" (job's country is among the declared ones — no warning),
     "warned" (it is not — `warning` names both the job's country and the
     declared list, as the user wrote them), "undetermined" (the job's
@@ -82,7 +101,7 @@ class WorkAuthorizationCheck(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    status: str  # "authorized" | "warned" | "undetermined"
+    status: str  # "authorized" | "warned" | "region" | "undetermined"
     warning: str | None = None
 
 
@@ -91,12 +110,18 @@ class WorkAuthorizationCheck(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult:
-    """Declare the FULL set of countries the user may legally work in.
+def set_work_authorization(
+    countries: list[str], mode: str = "replace"
+) -> SetWorkAuthorizationResult:
+    """Declare the countries the user may legally work in.
 
-    REPLACES the previous declaration in its entirety (SC-26) — this is a
-    statement about the whole set ("I can work in X and Y"), not an
-    additive append. An empty list is a valid, distinct declaration
+    mode="replace" (the default) REPLACES the previous declaration in its
+    entirety (SC-26): a statement about the whole set ("I can work in X and
+    Y"). mode="add" adds to it ("I got my Canadian work permit") and
+    mode="remove" takes countries out, so a change never requires restating
+    — and possibly mistyping — the rest. "add" on a never-declared store is
+    a first declaration. The result always carries the whole list after the
+    call. An empty list is a valid, distinct declaration
     (SC-27): "declared, zero countries" differs from "never declared" —
     `analyze_job` treats the two differently (no_work_authorization only
     for the latter).
@@ -123,6 +148,18 @@ def set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult:
         when no given name could be understood, "corrupt" on a broken
         database, or "write_error" when the write itself fails.
     """
+    if mode not in ("replace", "add", "remove"):
+        return SetWorkAuthorizationResult(
+            success=False,
+            error="invalid_input",
+            message=f"Invalid mode: {mode!r} (use 'replace', 'add' or 'remove').",
+        )
+    if mode != "replace" and not countries:
+        return SetWorkAuthorizationResult(
+            success=False,
+            error="invalid_input",
+            message=f"mode={mode!r} needs at least one country.",
+        )
     declared_at = datetime.now(timezone.utc).isoformat()
 
     seen: dict[str, str] = {}
@@ -157,15 +194,34 @@ def set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult:
             ),
         )
 
+    added: list[str] = []
+    removed: list[str] = []
+    not_declared: list[str] = []
     try:
         with connect(write=True) as conn:
+            current = {d.canonical: d.raw for d in _declared_authorizations(conn) or []}
+            if mode == "replace":
+                final = dict(seen)
+            elif mode == "add":
+                final = dict(current)
+                for canonical, raw in seen.items():
+                    if canonical not in final:
+                        final[canonical] = raw
+                        added.append(raw)
+            else:
+                final = dict(current)
+                for canonical, raw in seen.items():
+                    if canonical in final:
+                        removed.append(final.pop(canonical))
+                    else:
+                        not_declared.append(raw)
             conn.execute("DELETE FROM work_authorizations")
             conn.execute(
                 "INSERT INTO work_authorizations "
                 "(country_canonical, country_raw, declared_at) VALUES (?, ?, ?)",
                 (_MARKER_CANONICAL, "", declared_at),
             )
-            for canonical, raw in seen.items():
+            for canonical, raw in final.items():
                 conn.execute(
                     "INSERT INTO work_authorizations "
                     "(country_canonical, country_raw, declared_at) VALUES (?, ?, ?)",
@@ -186,10 +242,49 @@ def set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult:
             success=False, error="write_error", message=str(exc)
         )
 
+    message = None
+    if not_declared:
+        message = (
+            f"Not declared, so nothing to remove: {', '.join(not_declared)}. The "
+            f"list below is everything now declared."
+        )
     return SetWorkAuthorizationResult(
         success=True,
-        countries_raw=list(seen.values()),
-        countries_canonical=list(seen.keys()),
+        mode=mode,
+        countries_raw=list(final.values()),
+        countries_canonical=list(final.keys()),
+        added=added,
+        removed=removed,
+        not_declared=not_declared,
+        message=message,
+    )
+
+
+def get_work_authorization() -> GetWorkAuthorizationResult:
+    """The countries the user has declared, as they wrote them.
+
+    Read-only. `declared=False` means set_work_authorization was never
+    called (analyze_job would refuse); `declared=True` with an empty list
+    means "I may work nowhere", a real declaration. This tool NEVER raises.
+    """
+    try:
+        with connect() as conn:
+            declared = _declared_authorizations(conn)
+            stamp = conn.execute(
+                "SELECT declared_at FROM work_authorizations WHERE country_canonical = ?",
+                (_MARKER_CANONICAL,),
+            ).fetchone()
+    except (ValueError, sqlite3.Error) as exc:
+        return GetWorkAuthorizationResult(
+            success=False, error="corrupt", message=str(exc)
+        )
+    if declared is None:
+        return GetWorkAuthorizationResult(success=True, declared=False)
+    return GetWorkAuthorizationResult(
+        success=True,
+        declared=True,
+        countries=declared,
+        declared_at=stamp["declared_at"] if stamp else None,
     )
 
 
@@ -221,49 +316,65 @@ def _declared_authorizations(
         ).fetchall()
     if not rows:
         return None
-    return [
-        DeclaredCountry(canonical=r["country_canonical"], raw=r["country_raw"])
-        for r in rows
-        if r["country_canonical"] != _MARKER_CANONICAL
-    ]
+    # Re-canonicalized from the raw text on every read, so a better alias
+    # table also fixes declarations stored before it ("Deutschland" saved in
+    # 0.5.0 matches "Germany" now). Rows that collapse together keep the
+    # first raw spelling, as at write time.
+    result: dict[str, DeclaredCountry] = {}
+    for r in rows:
+        if r["country_canonical"] == _MARKER_CANONICAL:
+            continue
+        canonical = _canonical_country(r["country_raw"]) or r["country_canonical"]
+        result.setdefault(
+            canonical, DeclaredCountry(canonical=canonical, raw=r["country_raw"])
+        )
+    return list(result.values())
 
 
 def _check_work_authorization(
-    job_country: str, declared: list[DeclaredCountry]
+    job_country: str | list[str], declared: list[DeclaredCountry]
 ) -> WorkAuthorizationCheck:
     """Live comparison — computed fresh on every call, never persisted (D7).
 
-    Checked BEFORE the declared-set membership test: a job country that
-    canonicalizes to an empty string (nothing left after stripping
-    whitespace and punctuation — e.g. "" or "...") is uninterpretable
-    regardless of what is or is not declared, and must never be silently
-    treated as a match (a false "authorized") or a mismatch (a false
-    "warned").
+    `job_country` may be a list, for postings open in several countries
+    ("US or Canada"): authorized if ANY of them is declared.
 
-    Args:
-        job_country: The job's free-text country, as Claude extracted it.
-        declared:    The user's currently declared countries (possibly an
-                     empty list — SC-27's "declared, zero countries" state).
-
-    Returns:
-        A WorkAuthorizationCheck with status "authorized" (no warning),
-        "warned" (warning names both the job's country and the declared
-        list, as the user wrote them), or "undetermined" (no warning, the
-        job's country could not be interpreted).
+    Order matters:
+    1. A declared match anywhere wins ("authorized").
+    2. Otherwise, if any entry names a region (EMEA, Remote, ...), the
+       answer is "region": the posting doesn't say which countries, so a
+       "warned" would be a guess.
+    3. Otherwise, if no entry could be read at all ("", "..."), the answer
+       is "undetermined" — never silently a match or a mismatch.
+    4. Otherwise "warned", naming the job's countries and the declared list
+       as the user wrote them.
     """
-    canonical_job_country = _canonical_country(job_country)
-    if not canonical_job_country:
-        return WorkAuthorizationCheck(status="undetermined")
-
+    given = [job_country] if isinstance(job_country, str) else list(job_country)
+    entries = [part for entry in given for part in split_alternatives(entry)]
+    kinds = [classify_location(e) for e in entries]
     declared_canonicals = {d.canonical for d in declared}
-    if canonical_job_country in declared_canonicals:
-        return WorkAuthorizationCheck(status="authorized")
-
     declared_raw = ", ".join(d.raw for d in declared) if declared else "(none declared)"
+
+    if any(canonical in declared_canonicals for kind, canonical in kinds if canonical):
+        return WorkAuthorizationCheck(status="authorized")
+    regions = [e for e, (kind, _) in zip(entries, kinds) if kind == "region"]
+    if regions:
+        return WorkAuthorizationCheck(
+            status="region",
+            warning=(
+                f"This job names a region ({', '.join(repr(r) for r in regions)}), not "
+                f"a country. Check which countries it hires in; your declared "
+                f"countries are: {declared_raw}."
+            ),
+        )
+    readable = [e for e, (kind, _) in zip(entries, kinds) if kind == "country"]
+    if not readable:
+        return WorkAuthorizationCheck(status="undetermined")
+    shown = readable[0] if len(readable) == 1 else readable
     return WorkAuthorizationCheck(
         status="warned",
         warning=(
-            f"This job's country ({job_country!r}) is not among your "
+            f"This job's country ({shown!r}) is not among your "
             f"declared work-authorized countries ({declared_raw})."
         ),
     )

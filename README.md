@@ -180,12 +180,26 @@ You: "I can legally work in the United States and Germany."
 Claude: set_work_authorization(countries=["United States", "Germany"])
 ```
 
-This **replaces** any prior declaration — it's a statement about the whole set, not an
-addition. From then on, every `analyze_job` call compares that job's country against your
-current declaration **live** (never cached, never stored on the job record) and returns one
-of three outcomes in `work_authorization.status`:
+Later changes don't need the whole list again:
 
-- `"authorized"` — the job's country matches a declared one. No warning.
+```
+You: "I got my Canadian work permit."
+Claude: set_work_authorization(countries=["Canada"], mode="add")
+
+You: "Which countries do I have on file?"
+Claude: get_work_authorization()
+```
+
+From then on, every `analyze_job` call compares that job's country against your current
+declaration **live** (never cached, never stored on the job record) and returns one of four
+outcomes in `work_authorization.status`:
+
+- `"authorized"` — the job's country matches a declared one. No warning. For a posting open
+  in several countries (`country=["United States", "Canada"]`, or `"US or Canada"`), one match
+  is enough.
+- `"region"` — the posting names an area, not a country (`"EMEA"`, `"Remote, Europe"`, a bare
+  `"Remote"`). The warning says so and Claude asks which countries it hires in, instead of
+  raising a false alarm.
 - `"warned"` — it doesn't match. `work_authorization.warning` names both the job's country
   and your declared list, exactly as you and the job posting stated them, so a false warning
   caused by an unrecognized spelling is self-diagnosing.
@@ -193,6 +207,12 @@ of three outcomes in `work_authorization.status`:
   `"..."`). Never silently treated as authorized or as a mismatch.
 
 The warning is advisory only — it never blocks `analyze_job` from returning a result.
+
+Matching is forgiving about how postings write places: `"Berlin, Germany"` uses the part after
+the comma, `"Austin, TX"` is the United States, `"Remote (US only)"` is the United States,
+accents and local names match (`"Deutschland"`, `"México"`, `"Österreich"`). It's a small
+table, not geocoding, and nothing is looked up online. A city with no country (`"Paris"`)
+still warns, and the warning shows exactly what was compared.
 
 ## Usage: paste a job, or share its link
 
@@ -346,7 +366,8 @@ the server only persists what Claude gives it.
 | `save_resume_version` | Working — saves a resume version (raw text, append-only) |
 | `get_resume_version` | Working — retrieves a resume version by id or `"latest"` |
 | `list_resume_versions` | Working — lists saved resume versions, newest first |
-| `set_work_authorization` | Working — declares the countries you may legally work in |
+| `set_work_authorization` | Working — declares the countries you may legally work in, or adds or removes one |
+| `get_work_authorization` | Working — reads back the countries you declared |
 | `set_general_resume` | Working — pins which general resume jobs are scored against |
 
 ## Tools
@@ -536,15 +557,23 @@ otherwise): to score against a tailored version, save its text as a new general 
 If you used `delete_job` on 0.4.0, a resume tailored for the deleted job may have become your
 general resume. Check which one `analyze_job` names, and pin the right one if it's wrong.
 
-### `set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult`
+### `set_work_authorization(countries: list[str], mode: str = "replace") -> SetWorkAuthorizationResult`
 
-Declares the **full** list of countries you may legally work in — **replaces** any prior
-declaration, it does not add to it. Pass an empty list to explicitly declare you're authorized
+Declares the countries you may legally work in. `mode="replace"` (default) sets the **full**
+list; `"add"` adds countries and `"remove"` takes them out, so a change never means restating
+the rest. The result is always the whole list after the change, plus `added`, `removed` and
+`not_declared` (a country you asked to remove that wasn't there). Pass an empty list to explicitly declare you're authorized
 nowhere (distinct from never having called this tool at all — `analyze_job` treats the two
 differently). Country names are free text; the server canonicalizes common spellings (`"USA"`,
 `"United States"`, `"U.S."` all match) but never rejects an unrecognized one — it echoes back
 both the raw text you gave and the canonical form it stored, so a misread is visible
 immediately rather than causing a silent false warning later.
+
+### `get_work_authorization() -> GetWorkAuthorizationResult`
+
+Read-only. The countries you've declared, as you wrote them and as matched, with the date of
+the last change. `declared=false` means you never declared any (so `analyze_job` would
+refuse); `declared=true` with an empty list means "authorized nowhere".
 
 ## Tool vs. reasoning boundary
 

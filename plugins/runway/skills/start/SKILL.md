@@ -30,7 +30,7 @@ Runway is the user's job-hunt memory. This skill gets it set up and shows what i
 ## Updating
 
 - "Update my resume": read the new file, show what changed in a few lines, then save it with `parent_id` set to the current general resume's id. The newest general version is used from then on.
-- "Add a country": `set_work_authorization` replaces the whole list. Pass the countries from `runway_status` plus the new one, and confirm the full list first.
+- "Add a country" or "remove a country": `set_work_authorization` with `mode="add"` or `mode="remove"` and just that country, then show the whole list from the result.
 
 ## Never
 

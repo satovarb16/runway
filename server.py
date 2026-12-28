@@ -23,7 +23,7 @@ from tools.resumes import (
     set_general_resume,
 )
 from tools.status import package_version, runway_status
-from tools.work_auth import set_work_authorization
+from tools.work_auth import get_work_authorization, set_work_authorization
 
 INSTRUCTIONS = """\
 Runway is the user's job-hunt memory: saved jobs, their application status and timeline,
@@ -70,7 +70,10 @@ _TOOLS = [
         "resume, a scoring guide, and a work-authorization check for `country` against "
         "the declared countries. You score the match yourself from the posting text in "
         "the conversation; this tool never sees the posting. Pass `country` as one "
-        "English country name (for 'Remote (US only)' pass 'United States'). Pass `url` "
+        "English country name, or a list for a posting open in several ('US or Canada'). "
+        "Normalize cities and local spellings first. work_authorization.status is "
+        "authorized, warned, region (the posting names an area like EMEA: ask which "
+        "countries) or undetermined. Pass `url` "
         "if there is one, else a short `custom_title`. Errors: no_resume, "
         "no_work_authorization, ambiguous_custom_title, corrupt.",
     ),
@@ -164,10 +167,17 @@ _TOOLS = [
         set_work_authorization,
         "Declare work authorization",
         _WRITE_IDEMPOTENT,
-        "Set the countries the user may legally work in. REPLACES the whole list, so to "
-        "add a country, pass the current countries (from runway_status) plus the new "
-        "one. An empty list means authorized nowhere. Returns the names as given and as "
-        "matched.",
+        "Change the countries the user may legally work in. mode='add' adds countries, "
+        "'remove' takes them out, 'replace' (default) sets the whole list; an empty "
+        "list with 'replace' means authorized nowhere. One English country name per "
+        "entry. Returns the whole list after the change.",
+    ),
+    (
+        get_work_authorization,
+        "Read work authorization",
+        _READ,
+        "The countries the user has declared they may legally work in, as they wrote "
+        "them. declared=false means never declared.",
     ),
 ]
 

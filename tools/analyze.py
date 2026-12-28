@@ -164,7 +164,7 @@ class ExtractedFields(BaseModel):
 
     title: str
     company: str
-    country: str
+    country: str | list[str]
     url: str | None = None
     custom_title: str | None = None
 
@@ -212,7 +212,7 @@ def _scoring_guide() -> ScoringGuide:
 def analyze_job(
     title: str,
     company: str,
-    country: str,
+    country: str | list[str],
     url: str | None = None,
     custom_title: str | None = None,
 ) -> AnalyzeJobResult:
@@ -244,9 +244,11 @@ def analyze_job(
     Args:
         title:        Job title, Claude-extracted from the pasted posting.
         company:      Company name, Claude-extracted.
-        country:      Free-text country, Claude-extracted. Compared against
-                      the user's declared work authorization; a mismatch
-                      populates work_authorization with an advisory warning.
+        country:      Free-text country, Claude-extracted, or a list of them
+                      for a posting open in several. Compared against the
+                      user's declared work authorization; authorized if any
+                      entry matches, "region" for an area like EMEA, and an
+                      advisory warning on a mismatch.
         url:          The job posting URL, if any. Resolved to a job_id
                       (exact match against the jobs table) so the
                       general-resume selection can exclude a resume already
