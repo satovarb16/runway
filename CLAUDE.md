@@ -1,8 +1,14 @@
 # Runway
 
 A memory for your job hunt, shipped as a Claude Code plugin backed by a local MCP server.
-`README.md` explains what it does; `RELEASING.md` explains how it ships. This file covers
-only what an agent working here would otherwise get wrong.
+`README.md` is the user guide; `docs/how-it-works.md` and `docs/reference/tools.md` are the
+technical docs; `RELEASING.md` explains how it ships. This file covers only what an agent
+working here would otherwise get wrong.
+
+**Keep the README for users.** Tool names, parameters and internals go in `docs/`;
+`test_the_readme_stays_a_user_guide` fails if a tool name appears in the README, and
+`test_every_registered_tool_is_in_the_tool_reference` fails if a tool or parameter is
+missing from `docs/reference/tools.md`.
 
 ## The name is deliberately split — do not "fix" it
 

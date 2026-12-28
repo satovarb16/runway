@@ -98,3 +98,35 @@ in all six places below.**
   force-pushing `vX.Y.Z` somewhere new leaves anyone who already installed it building the
   old commit forever. Cut a new version instead.
 - Bump patch (`Z`) for fixes, minor (`Y`) for features, major (`X`) for breaking changes.
+
+## How the upload authenticates (config outside the repo)
+
+The workflow uses [PyPI Trusted
+Publishing](https://docs.pypi.org/trusted-publishers/) rather than an API token, so there
+is no long-lived secret in the repo to leak or rotate: GitHub signs a short-lived token per
+run and PyPI verifies the signature. The `publish` job is additionally gated on the
+repository variable `PYPI_PUBLISH_ENABLED` — unset, a tag runs the full verify job and then
+*skips* the upload silently rather than failing it.
+
+Both are configured and working; 0.6.0 uploaded cleanly (Dec 28, 2026). This is the state
+they are in, which matters because none of it lives in the repo — nothing here can detect
+that it drifted:
+
+| Where | Field | Value |
+|---|---|---|
+| GitHub → Settings → Variables | `PYPI_PUBLISH_ENABLED` | `true` |
+| [PyPI publisher](https://pypi.org/manage/project/runway-mcp/settings/publishing/) | Owner | `satovarb16` |
+| | Repository name | `runway` |
+| | Workflow name | `release.yml` |
+| | Environment name | `pypi` |
+
+All four publisher fields must match or PyPI rejects the token — the environment name in
+particular, since it is what scopes the trust to the gated job rather than to any workflow
+in the repo. **Renaming the GitHub repository breaks the publisher**, because the trust is
+bound to the repository name; the next tag dies at the upload with `invalid-publisher`.
+That failure happens at the OIDC token exchange, before anything is published, so it does
+not burn the version number: delete the tag, fix the publisher, re-cut.
+
+The `pypi` environment itself is created automatically by the first run. Add required
+reviewers to it under *Settings → Environments* to gate the upload behind a manual
+approval — worth doing, given that a published version can never be reused.

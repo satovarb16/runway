@@ -54,6 +54,9 @@ from tools.work_auth import get_work_authorization, set_work_authorization
 
 _ROOT = Path(__file__).resolve().parent.parent
 _README_PATH = _ROOT / "README.md"
+# The README is the user guide; tool signatures and the model behind them live in docs/.
+_TOOL_REFERENCE_PATH = _ROOT / "docs" / "reference" / "tools.md"
+_HOW_IT_WORKS_PATH = _ROOT / "docs" / "how-it-works.md"
 _MANIFEST_PATH = _ROOT / "manifest.json"
 _PYPROJECT_PATH = _ROOT / "pyproject.toml"
 _PLUGIN_JSON_PATH = _ROOT / "plugins" / "runway" / ".claude-plugin" / "plugin.json"
@@ -87,15 +90,16 @@ _REGISTERED_TOOL_FUNCTIONS = {
 }
 
 
-def _readme_without_historical_sections() -> str:
-    """README.md text with any <!-- historical:start/end --> block removed.
+def _without_history(text: str) -> str:
+    return _HISTORICAL_RE.sub("", text)
 
-    D12 requires documenting, by name, that fetch_job_posting and
-    check_visa_sponsorship existed and were abandoned — that mention is
-    deliberate, not staleness. Everywhere else in the file, those names
-    must be gone.
-    """
-    return _HISTORICAL_RE.sub("", _README_PATH.read_text(encoding="utf-8"))
+
+def _user_docs_without_history() -> str:
+    """README plus the technical docs: everything a reader is told today."""
+    return "\n".join(
+        _without_history(p.read_text(encoding="utf-8"))
+        for p in (_README_PATH, _TOOL_REFERENCE_PATH, _HOW_IT_WORKS_PATH)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +315,7 @@ def test_importing_server_makes_no_network_call(monkeypatch):
 
 
 def test_no_removed_tool_name_appears_in_readme_prose_outside_history():
-    prose = _readme_without_historical_sections()
+    prose = _user_docs_without_history()
     for name in _REMOVED_TOOL_NAMES:
         assert name not in prose, (
             f"{name!r} still appears in README.md outside a "
@@ -338,7 +342,7 @@ class TestNoStaleTechnologyMentioned:
         assert "[browser]" not in content
 
     def test_playwright_browser_extra_and_uscis_absent_from_readme_prose(self):
-        prose = _readme_without_historical_sections()
+        prose = _user_docs_without_history()
         assert "playwright" not in prose.lower()
         assert "[browser]" not in prose
         assert "uscis" not in prose.lower()
@@ -367,14 +371,14 @@ class TestParamRenameJobUrlToJobId:
                 )
 
     def test_readme_tool_heading_never_documents_job_url_for_a_job_id_tool(self):
-        readme = _README_PATH.read_text(encoding="utf-8")
+        readme = _TOOL_REFERENCE_PATH.read_text(encoding="utf-8")
         for name, fn in _REGISTERED_TOOL_FUNCTIONS.items():
             params = inspect.signature(fn).parameters
             if "job_id" not in params or "job_url" in params:
                 continue
             heading_match = re.search(rf"### `{re.escape(name)}\(([^)]*)\)", readme)
             assert heading_match is not None, (
-                f"README.md has no '### `{name}(...)`' heading to document "
+                f"docs/reference/tools.md has no '### `{name}(...)`' heading to document "
                 f"the live signature."
             )
             assert "job_url" not in heading_match.group(1), (
@@ -395,8 +399,31 @@ def test_readme_does_not_reference_get_profile_migration_hatch_outside_history()
     tools/jobs_store.py, tools/resumes.py, or any registered tool) — the
     README's pre-0.3.0 migration instructions describing it as a working,
     read-only tool must be gone."""
-    prose = _readme_without_historical_sections()
+    prose = _user_docs_without_history()
     assert "get_profile" not in prose
+
+
+def test_every_registered_tool_is_in_the_tool_reference():
+    reference = _TOOL_REFERENCE_PATH.read_text(encoding="utf-8")
+    for name, fn in _REGISTERED_TOOL_FUNCTIONS.items():
+        heading = re.search(rf"^### `{re.escape(name)}\(([^)]*)\)", reference, re.M)
+        assert heading is not None, (
+            f"docs/reference/tools.md does not document {name!r}"
+        )
+        for param in inspect.signature(fn).parameters:
+            assert param in heading.group(1), (
+                f"{name}'s heading in docs/reference/tools.md is missing {param!r}"
+            )
+
+
+def test_the_readme_stays_a_user_guide():
+    """Tool names and signatures belong in docs/, not in the README (Dec 2026 split)."""
+    readme = _README_PATH.read_text(encoding="utf-8")
+    for name in _REGISTERED_TOOL_FUNCTIONS:
+        assert name not in readme, (
+            f"README.md mentions the tool {name!r}; move it to docs/"
+        )
+    assert "docs/reference/tools.md" in readme and "docs/how-it-works.md" in readme
 
 
 class TestPyprojectProseNoLongerClaimsVisaScoring:

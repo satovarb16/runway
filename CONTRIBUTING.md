@@ -6,9 +6,24 @@ a PR sent back to you.
 ## Setup
 
 ```bash
+git clone https://github.com/satovarb16/runway
+cd runway
 pip install -e ".[dev]"
 pre-commit install       # ruff lint + format, before every commit
 ```
+
+To run your checkout instead of the PyPI release, use `python -m server` in place of the
+`uvx` command and its `--from` arguments in your `.mcp.json`, and add
+`"cwd": "/path/to/runway"`.
+
+Where things are: the user guide is the [README](README.md); the technical docs are in
+[`docs/`](docs/README.md), including the [tool reference](docs/reference/tools.md) and
+[how it works](docs/how-it-works.md).
+
+Tests: `pytest -m contract` (fast output-shape tests), `pytest -m integration` (server
+registration), `pytest` (everything). How Claude *uses* Runway is measured by the plugin eval
+suite, [`plugins/runway/evals`](plugins/runway/evals/README.md); it runs real Claude sessions,
+so it costs money and isn't part of CI.
 
 ## Before you open a PR
 
