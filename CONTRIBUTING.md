@@ -18,6 +18,19 @@ ruff check . && ruff format --check .
 claude plugin validate .
 ```
 
+**If you touch the dashboard** (`tools/stats.py`, `tools/templates/`), also run its browser
+tests. They render the page in Chromium in light and dark mode, and play an MCP Apps host for
+the in-chat version. CI runs them in its `dashboard` job; locally they skip unless Playwright
+is installed. It's deliberately not a package extra: the server itself never uses a browser.
+
+```bash
+uv run --extra dev --with playwright pytest tests/test_stats.py
+```
+
+If Playwright can't find its browser, point it at one you have with
+`RUNWAY_CHROMIUM=/path/to/chrome`. After a visible change, re-render the README images
+(`docs/images/README.md`).
+
 Conventional commit messages (`feat:`, `fix:`, `docs:`, `refactor!:`). No AI attribution
 lines in commits.
 

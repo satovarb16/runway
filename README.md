@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Runway is a memory for your job hunt. You paste a job description (or share its link);
-Claude scores it, tailors a resume, and Runway remembers which jobs you applied to, what
+Claude scores it and, if you want, tailors your resume, and Runway remembers which jobs you applied to, what
 state each one is in, and — the part that matters most — **which resume version you sent for
 each job**. Ask "did I apply to Datadog?" months later and get back "yes, and here's the exact
 resume you sent."
@@ -69,14 +69,14 @@ this marketplace and its installed plugins for you, and tells you when it did.
 That switch lives on your machine, not in this repo — a plugin author cannot enable it for
 you, which is exactly why it is written down here.
 
-### Option C: Claude Desktop (one file)
+### Option B: Claude Desktop (one file)
 
 Download `runway-<version>.mcpb` from the
 [latest release](https://github.com/satovarb16/runway/releases/latest) and open it; Claude
 Desktop installs it and asks for the same two settings as the plugin. It also needs `uv`.
 In Claude Desktop, `show_dashboard` draws the dashboard right in the conversation.
 
-### Option B: manual `.mcp.json`
+### Option C: manual `.mcp.json`
 
 Create a `.mcp.json` file in the directory where you run Claude Code:
 
@@ -164,15 +164,16 @@ moved: to keep it, copy the old file to the new path first. `runway_status` (or
 
 ## Step 0 (required): save your resume
 
-**Do this once before anything else.** `analyze_job` needs a stored resume — without one
-it returns a `no_resume` error asking you to save one first.
+**Do this once before anything else.** The easy way is `/runway:start` (or just "help me
+set up Runway"): it walks you through this step and the next one. `analyze_job` needs a
+stored resume — without one it returns a `no_resume` error asking you to save one first.
 
 ```
 You: "Here's my CV, save it as my general resume: /path/to/resume.pdf"
 ```
 
-Claude reads your CV, drafts the resume as plain text, and saves it with
-`save_resume_version` (see [Tools](#tools) below for the full reference).
+A PDF, a Word file or plain text all work: Claude reads the file, shows you a short summary
+to confirm, and saves the text with `save_resume_version` (see [Tools](#tools) below for the full reference).
 Resume versions are **raw text, versioned, and append-only** — nothing is ever
 overwritten or deleted. The first version you save (`parent_id=None`) establishes the
 base of the tree. Later, when you decide to apply somewhere, Claude saves a version
@@ -335,7 +336,9 @@ result is a receipt: it names the job and every resume version that was unlinked
 
 ## Storage and migration
 
-All data lives in one local SQLite database at `~/.config/runway-mcp/runway.db`. If you're
+All data lives in one local SQLite database at `~/.config/runway-mcp/runway.db` (or the
+**Database file** you chose in [Settings](#settings)). The dashboard is written next to it, as
+`dashboard.html`. If you're
 upgrading from a pre-0.3.0 install with `jobs.json`/`resumes.json`, the **first** tool call
 after upgrading migrates both files into the database automatically — a `.bak` copy of each
 original is written first, and the JSON files themselves are left untouched. Nothing to run,
@@ -375,8 +378,10 @@ flowchart LR
     server -.->|"show_dashboard"| page["Dashboard<br/>in the chat or as a page"]
 ```
 
-Claude Code launches this server over stdio and calls its tools when relevant. You don't
-invoke the tools directly — Claude decides when to call them based on the conversation.
+Claude Code (or Claude Desktop) launches this server on your computer and calls its tools
+when relevant. You don't invoke the tools directly: Claude decides when to call them based on
+the conversation, and the four `/runway:` commands give it the workflow for each moment of a
+job hunt.
 
 The tools **persist and shape data**; Claude does the reasoning. The server never calls
 back to the model (no MCP sampling), so it works on any MCP host — including Claude Code,
@@ -416,7 +421,7 @@ counts by status, and the settings. It never returns resume or posting text, so 
 small however many jobs you have. `warnings` lists anything worth knowing that isn't an error,
 such as an invalid setting that fell back to its default.
 
-### `analyze_job(title: str, company: str, country: str, url: str | None = None, custom_title: str | None = None) -> AnalyzeJobResult`
+### `analyze_job(title: str, company: str, country: str | list[str], url: str | None = None, custom_title: str | None = None) -> AnalyzeJobResult`
 
 Read-only — writes nothing. Loads your **general resume** and a scoring guide so Claude can
 score the match against the job posting text in this conversation (pasted, or opened by Claude
@@ -656,6 +661,13 @@ pytest -m integration   # server tool registration
 pytest                  # full suite
 ```
 
+The dashboard is also rendered in a real browser by a few tests that skip unless you install
+one; [CONTRIBUTING.md](CONTRIBUTING.md) has the command.
+
+How Claude *uses* Runway is measured separately by the plugin eval suite
+(`claude plugin eval plugins/runway`, see [its README](plugins/runway/evals/README.md)). It
+runs real Claude sessions, so it costs money and isn't part of CI.
+
 ## Contributing
 
 ```bash
@@ -683,11 +695,16 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
+Or on GitHub: *Releases → Draft a new release*, type the tag `vX.Y.Z`, set the target to the
+release branch, and publish; that creates the same tag and runs the same workflow.
+
 `.github/workflows/release.yml` takes it from there: it checks that the tag names the same
 version as `pyproject.toml` — the remaining five sites are checked against `pyproject.toml`
 by `test_every_version_site_agrees_with_pyproject` in the same run, so the two together pin
 all six — then runs lint and the full test suite on Python 3.11/3.12/3.13, builds the sdist
-and wheel, runs `twine check`, and only then uploads.
+and wheel, runs `twine check`, and only then uploads. After a successful upload, the
+`desktop-extension` job builds `runway-X.Y.Z.mcpb` (`scripts/build_mcpb.sh`) and attaches it
+to the GitHub release, creating the release if the tag was pushed from the command line.
 Merge to `master` once that upload is done — the marketplace serves `master`, so a pin that
 lands there before PyPI has the version breaks every install until the upload catches up.
 
@@ -702,7 +719,7 @@ run and PyPI verifies the signature. The `publish` job is additionally gated on 
 repository variable `PYPI_PUBLISH_ENABLED` — unset, a tag runs the full verify job and then
 *skips* the upload silently rather than failing it.
 
-Both are configured and working; the last two releases uploaded cleanly. This is the state
+Both are configured and working; 0.6.0 uploaded cleanly (Dec 28, 2026). This is the state
 they are in, which matters because none of it lives in the repo — nothing here can detect
 that it drifted:
 

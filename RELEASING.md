@@ -29,7 +29,7 @@ in all six places below.**
    | `manifest.json` | `server.mcp_config.args` — the `--from` pin |
    | `plugins/runway/.claude-plugin/plugin.json` | `version` (plugin update signal) |
    | `plugins/runway/.mcp.json` | the `--from` pin |
-   | `README.md` | the *Option B: manual `.mcp.json`* snippet — people copy-paste it verbatim |
+   | `README.md` | the *Option C: manual `.mcp.json`* snippet — people copy-paste it verbatim |
 
    Pins are `runway-mcp==X.Y.Z`. The version gate also accepts a git ref
    (`git+https://github.com/satovarb16/runway@vX.Y.Z`), which is the escape hatch if
