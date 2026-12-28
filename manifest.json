@@ -1,5 +1,5 @@
 {
-  "mcpb_version": "0.1",
+  "manifest_version": "0.3",
   "name": "runway",
   "display_name": "Runway",
   "version": "0.5.0",
@@ -32,7 +32,11 @@
         "--from",
         "runway-mcp==0.5.0",
         "runway-mcp"
-      ]
+      ],
+      "env": {
+        "RUNWAY_DB_PATH": "${user_config.db_path}",
+        "RUNWAY_FOLLOW_UP_DAYS": "${user_config.follow_up_after_days}"
+      }
     }
   },
   "tools": [
@@ -105,6 +109,24 @@
     ],
     "runtimes": {
       "python": ">=3.11"
+    }
+  },
+  "user_config": {
+    "db_path": {
+      "type": "string",
+      "title": "Database file",
+      "description": "Absolute path to the database file. Leave empty for ~/.config/runway-mcp/runway.db",
+      "default": "",
+      "required": false
+    },
+    "follow_up_after_days": {
+      "type": "number",
+      "title": "Follow up after (days)",
+      "description": "How long an application waits before a follow-up is suggested",
+      "default": 10,
+      "min": 1,
+      "max": 365,
+      "required": false
     }
   }
 }

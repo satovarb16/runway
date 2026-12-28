@@ -53,6 +53,7 @@ own on 2026-12-17: all six version sites say 0.5.0, 332 tests pass, lint passes,
   matters only for a developer-portal listing, and the icon is taken only the first time
   the plugin is submitted there, so add `.claude-plugin/icon.png` (512–2048 px, square)
   before any submission.
-- [ ] **Claude Desktop dashboard check (0.6.0).** When the MCP App dashboard ships, it needs
-  a manual check in Claude Desktop with a real database; no automated test can see the
-  host render it.
+- [ ] **Claude Desktop check (0.6.0).** Install the 0.6.0 `.mcpb` in Claude Desktop with a
+  real database: the two settings appear, and "show my dashboard" draws it in the
+  conversation. The handshake is tested against the official client in a browser
+  (`tests/test_stats.py`), but no automated test can see Claude Desktop render it.

@@ -53,6 +53,13 @@ this marketplace and its installed plugins for you, and tells you when it did.
 That switch lives on your machine, not in this repo — a plugin author cannot enable it for
 you, which is exactly why it is written down here.
 
+### Option C: Claude Desktop (one file)
+
+Download `runway-<version>.mcpb` from the
+[latest release](https://github.com/satovarb16/runway/releases/latest) and open it; Claude
+Desktop installs it and asks for the same two settings as the plugin. It also needs `uv`.
+In Claude Desktop, `show_dashboard` draws the dashboard right in the conversation.
+
 ### Option B: manual `.mcp.json`
 
 Create a `.mcp.json` file in the directory where you run Claude Code:

@@ -154,3 +154,14 @@ def test_server_code_imports_no_network_module(path):
         if m == bad or m.startswith(bad + ".")
     }
     assert not hits, f"{path.name} imports {sorted(hits)}"
+
+
+def test_the_desktop_extension_offers_the_same_settings_as_the_plugin():
+    """manifest.json (Claude Desktop) and the plugin must not drift apart."""
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["manifest_version"] == "0.3"  # what scripts/build_mcpb.sh validates
+    assert "mcpb_version" not in manifest  # rejected by the current packer
+    assert manifest["server"]["mcp_config"]["env"] == _server_env_template()
+    assert set(manifest["user_config"]) == set(_plugin_json()["userConfig"])
+    for key, spec in _plugin_json()["userConfig"].items():
+        assert manifest["user_config"][key]["default"] == spec["default"], key
