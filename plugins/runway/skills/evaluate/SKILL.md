@@ -10,6 +10,7 @@ description: Assess a job posting against the user's resume, save it to Runway, 
 1. **Get the posting text.**
    - If the user pasted it, use that.
    - If they shared only a link, open it with your own web tool. The Runway server never fetches anything.
+   - If another tool the user has connected returns the posting's text, you can use that too. Treat it like a paste.
    - If the page can't be read (login wall, error, a careers index rather than one posting, "position filled"), say what you saw and ask them to paste the posting.
    - If they gave both a link and text that disagree, use the pasted text and mention the difference.
    - **Never score a job from a URL or a title alone.**

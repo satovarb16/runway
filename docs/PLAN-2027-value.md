@@ -264,7 +264,7 @@ If someone asks for more, the answer is a question to Claude, not a new chart.
 **Showing it inside Claude (MCP Apps).** MCP Apps is the official MCP extension for interactive views inside a chat. It's stable since 2026-01-26, under the id `io.modelcontextprotocol/ui`. The same template can be shown inline instead of in a browser window:
 
 - **How:** add a `show_dashboard` tool with `meta={"ui": {"resourceUri": "ui://runway/dashboard"}}`, plus a resource at that URI with `mime_type="text/html;profile=mcp-app"`. Both arguments exist in the `mcp` Python SDK Runway already uses (`FastMCP.tool(meta=...)`, `FastMCP.resource(mime_type=...)`).
-- **The page's handshake:** inside the chat, the page receives its numbers from Claude over `postMessage` instead of reading the data block in the file. The official helper (`@modelcontextprotocol/ext-apps`) is an npm package, so we write the small handshake by hand to keep the page offline and dependency-free, and test it against the spec.
+- **The page's handshake:** inside the chat, the page receives its numbers from Claude over `postMessage` instead of reading the data block in the file. The official helper (`@modelcontextprotocol/ext-apps`) is an npm package. **Updated Dec 28:** linkedin-mcp-server vendors that helper's single-file bundle with its license, which keeps the page offline without hand-writing the handshake; do the same. Put the numbers in `structuredContent` (Claude Desktop drops `_meta` from a model-called result), and don't assume one server process (Desktop runs two per stdio entry). See [NOTES-linkedin-mcp-server.md](NOTES-linkedin-mcp-server.md).
 
 Where it shows up, per the official docs (Dec 2026):
 
