@@ -6,57 +6,45 @@ the GitHub API were both refused (HTTP 403, "Write access to this GitHub API pat
 permitted through this proxy"). Try again from a session or a clone that can push tags and
 to `master`. Tick each item off here when it's done.
 
-## Release 0.5.0
+## Release 0.6.0 (decided Dec 28: skip 0.5.0)
 
-The release commit is **`6e13e4c`** on `claude/sharp-hypatia-co6sdn`. It was verified on its
-own on 2026-12-17: all six version sites say 0.5.0, 332 tests pass, lint passes,
-`claude plugin validate .` passes, and `master` can fast-forward to it.
+0.4.1 and 0.5.0 are never published on their own: 0.6.0 contains both. The release commit
+is **`f78dfd5`** on `claude/sharp-hypatia-co6sdn`. At that commit: all six version sites
+say 0.6.0, 442 tests pass (plus 7 browser tests that need Playwright, also passing), lint
+passes, `claude plugin validate` passes for the repo and the plugin, a wheel built from it
+works from a clean install, and `master` can fast-forward to it. The 8 eval cases 0.6.0
+changes pass (`plugins/runway/evals/README.md`).
 
-- [ ] **Tag and publish.** This starts the Release workflow, which uploads to PyPI.
+- [ ] **Tag and publish.** This starts the Release workflow: tests, then the PyPI upload,
+  then the `desktop-extension` job, which attaches `runway-0.6.0.mcpb` to the GitHub release.
   ```
   git fetch origin claude/sharp-hypatia-co6sdn
-  git tag v0.5.0 6e13e4c
-  git push origin v0.5.0
+  git tag v0.6.0 f78dfd5
+  git push origin v0.6.0
   ```
-- [ ] **Wait for the `publish` job to go green** (Actions → Release). PyPI must have
-  `runway-mcp==0.5.0` before the next step, or every install gets a pin to a version that
-  doesn't exist yet (see `RELEASING.md`, step 5).
-- [ ] **Merge `6e13e4c` into `master`, not the whole branch.** The branch also carries
-  0.6.0 work whose skills don't match the 0.5.0 server.
+- [ ] **Wait for `publish` and `desktop-extension` to go green** (Actions → Release), and
+  check the `.mcpb` is attached to the release. PyPI must have `runway-mcp==0.6.0` before the
+  next step, or every install gets a pin to a version that doesn't exist yet (`RELEASING.md`,
+  step 5).
+- [ ] **Merge `f78dfd5` into `master`, not the whole branch.** Later commits on the branch are
+  0.7.0 work whose skills may not match the 0.6.0 server.
   ```
   git checkout master && git pull
-  git merge --ff-only 6e13e4c
+  git merge --ff-only f78dfd5
   git push origin master
   ```
-- [ ] **Run the evals against the real server** once 0.5.0 is on PyPI. The 0.5.0 run used
-  mocks, because the pinned version didn't exist yet; the design doc's release checklist
-  asks for a run with real servers. Record it in `plugins/runway/evals/README.md`.
-- [ ] **Write the GitHub release notes** for v0.5.0: the four commands, the two settings,
-  job links, opt-in tailoring, and that 0.4.1's fixes (the general resume surviving
-  `delete_job`) ship here for the first time.
-
-## Release 0.6.0 (ready, after 0.5.0)
-
-0.6.0 is built on the same branch, on top of 0.5.0: dated status events, work authorization
-you can read and change, `list_jobs` at real size, `job_stats` and the dashboard (also inside
-Claude Desktop), and the Claude Desktop extension. Its release commit is the one titled
-"release: 0.6.0" on `claude/sharp-hypatia-co6sdn` (tests: 449; evals: the 8 cases it changes
-pass, see `plugins/runway/evals/README.md`).
-
-- [ ] **Decide the order.** Either publish 0.5.0 first (steps above) and then 0.6.0, or skip
-  straight to 0.6.0, which contains everything 0.5.0 does. Skipping is simpler; publishing
-  both gives 0.5.0 users a smaller step. Your call.
-- [ ] **Tag and publish** `v0.6.0` on the release commit, then wait for `publish` to go green.
-  This release also attaches `runway-0.6.0.mcpb` to the GitHub release (the
-  `desktop-extension` job); check it's there.
-- [ ] **Merge that commit into `master`** (`--ff-only`), only after PyPI has 0.6.0.
+- [ ] **Run the evals against the real server** once 0.6.0 is on PyPI. The pre-release runs
+  used mocks, because the pinned version didn't exist yet. Record it in
+  `plugins/runway/evals/README.md`.
+- [ ] **Write the GitHub release notes** for v0.6.0. Since it's the first release after 0.4.0,
+  they cover three: from 0.4.1, the general resume survives `delete_job`; from 0.5.0, the four
+  commands, two settings, job links and opt-in tailoring; from 0.6.0, real event dates, work
+  authorization you can read and change (and `region`), `list_jobs` at real size, one record
+  per posting, `job_stats` and the dashboard (in the chat in Claude Desktop), and the `.mcpb`.
 
 ## Skipped on purpose
 
-- **0.4.1 was never published,** and doesn't need to be. 0.5.0 contains all of it.
-  Nothing to do.
-- **A local `v0.5.0` tag** exists only in the cloud session's clone. It was never pushed
-  and goes away with the session.
+- **0.4.1 and 0.5.0 are never published separately.** 0.6.0 contains both. Nothing to do.
 
 ## Checks that need a person
 
