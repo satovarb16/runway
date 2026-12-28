@@ -22,6 +22,7 @@ from tools.resumes import (
     save_resume_version,
     set_general_resume,
 )
+from tools.stats import job_stats, render_dashboard
 from tools.status import package_version, runway_status
 from tools.work_auth import get_work_authorization, set_work_authorization
 
@@ -172,6 +173,23 @@ _TOOLS = [
         "'remove' takes them out, 'replace' (default) sets the whole list; an empty "
         "list with 'replace' means authorized nowhere. One English country name per "
         "entry. Returns the whole list after the change.",
+    ),
+    (
+        job_stats,
+        "Job search statistics",
+        _READ,
+        "How the search is going: jobs by status, applications per week (last 8), "
+        "interview rate, median days from applying to a first reply, and applications "
+        "past the follow-up window (follow_up or possibly_ghosted). small_sample=true "
+        "means under 5 applications: say the rates are early.",
+    ),
+    (
+        render_dashboard,
+        "Write the dashboard",
+        _WRITE_IDEMPOTENT,
+        "Write the same numbers as job_stats to an HTML page and return its path "
+        "(default: dashboard.html next to the database). Offline, fixed layout. Offer to "
+        "open it; it changes no data.",
     ),
     (
         get_work_authorization,

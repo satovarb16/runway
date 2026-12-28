@@ -49,6 +49,7 @@ from tools.resumes import (
     set_general_resume,
 )
 from tools.status import runway_status
+from tools.stats import job_stats, render_dashboard
 from tools.work_auth import get_work_authorization, set_work_authorization
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -81,6 +82,8 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "get_work_authorization": get_work_authorization,
     "set_general_resume": set_general_resume,
     "runway_status": runway_status,
+    "job_stats": job_stats,
+    "render_dashboard": render_dashboard,
 }
 
 

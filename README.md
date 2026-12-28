@@ -368,6 +368,8 @@ the server only persists what Claude gives it.
 | `list_resume_versions` | Working — lists saved resume versions, newest first |
 | `set_work_authorization` | Working — declares the countries you may legally work in, or adds or removes one |
 | `get_work_authorization` | Working — reads back the countries you declared |
+| `job_stats` | Working — counts, weekly applications, interview rate, time to reply, what's overdue |
+| `render_dashboard` | Working — writes those numbers to an offline HTML page |
 | `set_general_resume` | Working — pins which general resume jobs are scored against |
 
 ## Tools
@@ -585,6 +587,23 @@ immediately rather than causing a silent false warning later.
 Read-only. The countries you've declared, as you wrote them and as matched, with the date of
 the last change. `declared=false` means you never declared any (so `analyze_job` would
 refuse); `declared=true` with an empty list means "authorized nowhere".
+
+### `job_stats() -> JobStats`
+
+Read-only. How the search is going, from the dates things happened: jobs by status,
+applications per week for the last 8 weeks, the interview rate (applied jobs that reached
+`interviewing` or `offer`), the median days from applying to a first reply (an interview, an
+offer or a rejection), and the applications past your follow-up window, marked `follow_up` or
+`possibly_ghosted` (more than three times the window). `small_sample` is true under 5
+applications, when rates say little.
+
+### `render_dashboard(path: str | None = None) -> RenderDashboardResult`
+
+Writes the same numbers to one HTML page and returns its path; by default `dashboard.html`
+next to your database. The page is fixed (headline numbers, applications per week, where
+every job stands, what needs attention), follows your system's light or dark mode, has "Show
+as table" under each chart, and works offline: no scripts, fonts or images are loaded from
+anywhere. It changes no data.
 
 ## Tool vs. reasoning boundary
 

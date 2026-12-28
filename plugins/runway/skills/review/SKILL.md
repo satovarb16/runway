@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review the user's job search in Runway and say what needs attention. Use when the user asks what to follow up on, for a weekly review, how their search is going, or what they are still waiting on.
+description: Review the user's job search in Runway and say what needs attention. Use when the user asks what to follow up on, for a weekly review, how their search is going, for their stats or a dashboard, or what they are still waiting on.
 ---
 
 # Runway: review
@@ -15,7 +15,7 @@ description: Review the user's job search in Runway and say what needs attention
    - **Waiting:** N days or fewer.
    - **Possibly ghosted:** more than 3×N days quiet.
    For each job: title, company, status, days quiet.
-5. Add one line of counts from `runway_status` (saved, applied, interviewing, offers).
+5. For "how's my search going", call `job_stats`: applications per week, interview rate, median days to a reply. If `small_sample` is true, say the rates are early. Then offer: "Want to see it as a dashboard?" On yes, call `render_dashboard` and open the file it returns (or give the path).
 6. **Suggest, never apply.** For example: "Mark these 3 as `ghosted`?". Change statuses only after an explicit yes, and only the jobs they agreed to.
 7. If asked, draft a short follow-up message for one job. Runway stores nothing for this.
 

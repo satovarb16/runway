@@ -87,6 +87,14 @@
     {
       "name": "get_work_authorization",
       "description": "Read the countries you've declared you may legally work in, exactly as you wrote them."
+    },
+    {
+      "name": "job_stats",
+      "description": "How your search is going: jobs by status, applications per week, interview rate, median days to a reply, and what's past your follow-up window."
+    },
+    {
+      "name": "render_dashboard",
+      "description": "Write those numbers to a small offline HTML dashboard next to your database and return its path."
     }
   ],
   "compatibility": {

@@ -641,6 +641,37 @@
       }
     },
     {
+      "name": "job_stats",
+      "description": "How the search is going: jobs by status, applications per week (last 8), interview rate, median days from applying to a first reply, and applications past the follow-up window (follow_up or possibly_ghosted). small_sample=true means under 5 applications: say the rates are early.",
+      "inputSchema": {
+        "properties": {},
+        "title": "job_statsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "render_dashboard",
+      "description": "Write the same numbers as job_stats to an HTML page and return its path (default: dashboard.html next to the database). Offline, fixed layout. Offer to open it; it changes no data.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          }
+        },
+        "title": "render_dashboardArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "get_work_authorization",
       "description": "The countries the user has declared they may legally work in, as they wrote them. declared=false means never declared.",
       "inputSchema": {

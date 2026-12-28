@@ -43,6 +43,9 @@ py-modules = ["server"]
 [tool.setuptools.packages.find]
 include = ["tools*"]
 
+[tool.setuptools.package-data]
+tools = ["templates/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

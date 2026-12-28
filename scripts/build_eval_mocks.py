@@ -40,6 +40,13 @@ Rules the real server follows:
   work_authorization declared + countries), jobs (total, by_status over all 7 statuses,
   last_saved_at), settings (follow_up_after_days, 10 unless the starting data says
   otherwise; db_path_source "default") and warnings []. Never resume or posting text.
+- job_stats returns total_jobs, by_status, applied, applied_this_week, interviewing, offers,
+  reached_interview, interview_rate, median_days_to_reply, small_sample (under 5
+  applied), weekly (8 weeks: week_start, applied), follow_up_after_days and
+  needs_attention (id, company, title, status, days_quiet, group follow_up or
+  possibly_ghosted), all consistent with the starting data.
+- render_dashboard returns success and path "/home/user/.config/runway-mcp/dashboard.html"
+  plus the same stats.
 - set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns

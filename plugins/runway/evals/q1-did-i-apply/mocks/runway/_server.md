@@ -1,6 +1,6 @@
 ---
 type: agent
-tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization, get_work_authorization]
+tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization, job_stats, render_dashboard, get_work_authorization]
 abort_when: Never. Return errors as the real server would.
 ---
 
@@ -18,6 +18,13 @@ Rules the real server follows:
   work_authorization declared + countries), jobs (total, by_status over all 7 statuses,
   last_saved_at), settings (follow_up_after_days, 10 unless the starting data says
   otherwise; db_path_source "default") and warnings []. Never resume or posting text.
+- job_stats returns total_jobs, by_status, applied, applied_this_week, interviewing, offers,
+  reached_interview, interview_rate, median_days_to_reply, small_sample (under 5
+  applied), weekly (8 weeks: week_start, applied), follow_up_after_days and
+  needs_attention (id, company, title, status, days_quiet, group follow_up or
+  possibly_ghosted), all consistent with the starting data.
+- render_dashboard returns success and path "/home/user/.config/runway-mcp/dashboard.html"
+  plus the same stats.
 - set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns
