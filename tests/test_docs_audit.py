@@ -42,8 +42,15 @@ from tools.jobs_store import (
     save_job_analysis,
     set_application_status,
 )
-from tools.resumes import get_resume_version, list_resume_versions, save_resume_version
-from tools.work_auth import set_work_authorization
+from tools.resumes import (
+    get_resume_version,
+    list_resume_versions,
+    save_resume_version,
+    set_general_resume,
+)
+from tools.status import runway_status
+from tools.stats import job_stats, show_dashboard
+from tools.work_auth import get_work_authorization, set_work_authorization
 
 _ROOT = Path(__file__).resolve().parent.parent
 _README_PATH = _ROOT / "README.md"
@@ -72,6 +79,11 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "get_resume_version": get_resume_version,
     "list_resume_versions": list_resume_versions,
     "set_work_authorization": set_work_authorization,
+    "get_work_authorization": get_work_authorization,
+    "set_general_resume": set_general_resume,
+    "runway_status": runway_status,
+    "job_stats": job_stats,
+    "show_dashboard": show_dashboard,
 }
 
 

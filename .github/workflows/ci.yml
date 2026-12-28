@@ -45,3 +45,22 @@ jobs:
 
       - name: Run tests
         run: pytest
+
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies and a browser
+        run: |
+          # Test-only, and deliberately not a package extra: the server never
+          # depends on a browser (tests/test_docs_audit.py guards that).
+          pip install -e ".[dev]" playwright
+          playwright install --with-deps chromium
+
+      - name: Render the dashboard in light and dark mode
+        run: pytest tests/test_stats.py -rs

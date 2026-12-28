@@ -281,7 +281,7 @@ def test_sc10_omitted_optional_fields_preserve_prior_nondefault_values(db_path):
 
     from tools.jobs_store import list_jobs
 
-    record = list_jobs().jobs[0]
+    record = list_jobs(fields="full").jobs[0]
     assert record.score == 85  # explicit arg wins
     assert record.recommendation == "CONSIDER"  # omitted — preserved
     assert record.notes == "keep me"  # omitted — preserved
@@ -610,7 +610,7 @@ def test_set_application_status_by_id(db_path):
     result = set_application_status(id=created.id, status="applied")
 
     assert result.success is True
-    record = list_jobs().jobs[0]
+    record = list_jobs(fields="full").jobs[0]
     assert record.status == "applied"
     assert record.notes == "keep me"
 
@@ -1253,7 +1253,7 @@ def test_list_jobs_exposes_status_notes(db_path):
     created = _job_with_analysis()
     set_application_status(id=created.id, status="applied", notes="sent it")
 
-    record = list_jobs().jobs[0]
+    record = list_jobs(fields="full").jobs[0]
     assert record.notes == _ANALYSIS
     assert record.status_notes.endswith("applied — sent it")
 

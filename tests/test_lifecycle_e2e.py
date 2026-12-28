@@ -165,7 +165,7 @@ def test_deleting_a_job_leaves_the_rest_of_the_store_alone(db_path):
 
     delete_job(id=job.id)
 
-    remaining = list_jobs().jobs
+    remaining = list_jobs(fields="full").jobs
     assert [j.id for j in remaining] == [keeper.id]
     assert remaining[0].notes == "different analysis entirely"
 

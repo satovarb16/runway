@@ -41,6 +41,8 @@ in-memory coercion _backup_once historically guarded.
 from __future__ import annotations
 
 import json
+import re
+import os
 import shutil
 import sqlite3
 import sys
@@ -52,12 +54,18 @@ from typing import Callable, Iterator
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from tools._urls import url_key
+
 # ---------------------------------------------------------------------------
 # Module-level constants
 # ---------------------------------------------------------------------------
 
-_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
-_SCHEMA_VERSION: int = 5
+_DEFAULT_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
+# Tests monkeypatch this; when it still equals the default, RUNWAY_DB_PATH
+# (set by the plugin's `db_path` user setting) may override it.
+_DB_PATH: Path = _DEFAULT_DB_PATH
+_DB_PATH_ENV = "RUNWAY_DB_PATH"
+_SCHEMA_VERSION: int = 7
 _BUSY_TIMEOUT_MS: int = 10_000
 
 _JOBS_JSON_NAME = "jobs.json"
@@ -136,7 +144,7 @@ _RESUME_CREATED_AT_INDEX = (
 # like `SET job_id=NULL, content='x'` still aborts.
 _RESUME_NO_UPDATE_TRIGGER = (
     "CREATE TRIGGER resume_versions_no_update "
-    "BEFORE UPDATE OF id, label, content, parent_id, legacy_job_url, created_at "
+    "BEFORE UPDATE OF id, label, content, parent_id, legacy_job_url, created_at, kind "
     "ON resume_versions "
     "BEGIN SELECT RAISE(ABORT, 'resume_versions is append-only: versions are "
     "never modified (only job_id may be unlinked, by delete_job)'); END"
@@ -155,6 +163,156 @@ def _add_status_notes_column(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE jobs ADD COLUMN status_notes TEXT")
 
 
+def _add_resume_kind_column(conn: sqlite3.Connection) -> None:
+    """Add resume_versions.kind and backfill it, before the trigger guards it.
+
+    "General" used to be derived from ``job_id IS NULL`` — the same value
+    delete_job writes when it unlinks a tailored version, which silently
+    promoted that version to the scoring baseline. ``kind`` records what a
+    version was at birth and never changes afterwards. The backfill must run
+    while ``kind`` is still outside the UPDATE trigger's column list; the
+    same upgrade then recreates the trigger with ``kind`` included.
+
+    A tailored version already orphaned by a 0.4.0 delete is
+    indistinguishable from a CV update and stays 'general'; set_general_resume
+    exists so a user can pin the right one.
+    """
+    columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info('resume_versions')")
+    }
+    if "kind" not in columns:
+        conn.execute(
+            "ALTER TABLE resume_versions ADD COLUMN kind TEXT NOT NULL DEFAULT 'general'"
+        )
+    conn.execute(
+        "UPDATE resume_versions SET kind = 'tailored' "
+        "WHERE job_id IS NOT NULL OR legacy_job_url IS NOT NULL"
+    )
+
+
+_SETTINGS_TABLE = (
+    "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+)
+
+# One row per thing that happened to an application, dated when it HAPPENED
+# (occurred_at, a calendar date the user states) rather than when it was
+# logged (recorded_at). jobs.status is the status of the latest event by
+# occurred_at (insertion order breaks ties), where the job's own "saved"
+# event never outranks a real one: saving a job today and then logging
+# "applied yesterday" must leave it applied. status_notes stays as the
+# human-readable log.
+#
+# source: 'saved' (save_job_analysis created the job), 'logged'
+# (set_application_status), 'imported' (parsed from status_notes when
+# upgrading), 'inferred' (an upgrade found a status with no date for it).
+_STATUS_EVENTS_TABLE = """
+    CREATE TABLE IF NOT EXISTS status_events (
+        id          TEXT PRIMARY KEY,
+        job_id      TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        status      TEXT NOT NULL,
+        occurred_at TEXT NOT NULL,
+        recorded_at TEXT NOT NULL,
+        note        TEXT,
+        source      TEXT NOT NULL DEFAULT 'logged'
+                    CHECK (source IN ('saved', 'logged', 'imported', 'inferred'))
+    )
+"""
+_STATUS_EVENTS_INDEX = (
+    "CREATE INDEX IF NOT EXISTS idx_status_events_job "
+    "ON status_events(job_id, occurred_at)"
+)
+
+_URL_KEY_INDEX = "CREATE INDEX IF NOT EXISTS idx_jobs_url_key ON jobs(url_key)"
+
+
+def _add_url_key_column(conn: sqlite3.Connection) -> None:
+    """Add jobs.url_key (the matching key for a posting's URL; see _urls.py)."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info('jobs')")}
+    if "url_key" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN url_key TEXT")
+    _fill_url_keys(conn)
+
+
+def _fill_url_keys(conn: sqlite3.Connection) -> None:
+    rows = conn.execute(
+        "SELECT id, url FROM jobs WHERE url IS NOT NULL AND url_key IS NULL"
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            "UPDATE jobs SET url_key = ? WHERE id = ?", (url_key(row["url"]), row["id"])
+        )
+
+
+_STATUS_LINE = re.compile(r"^\[(\d{4}-\d{2}-\d{2})\] ([a-z_]+) — (.*)$")
+_STATUSES = frozenset(
+    (
+        "not_applied",
+        "applied",
+        "interviewing",
+        "offer",
+        "rejected",
+        "withdrawn",
+        "ghosted",
+    )
+)
+
+
+def _backfill_status_events(conn: sqlite3.Connection) -> None:
+    """Give every job without events a dated history, from what it already has.
+
+    - One ``not_applied`` event on the day the job was saved.
+    - One event per ``[YYYY-MM-DD] status — note`` line in status_notes. The
+      format is fixed by _append_status_note, so parsing is exact. A line that
+      doesn't start that way continues the previous note (notes may contain
+      newlines); status_notes itself is never changed.
+    - If the job's status still differs from the latest event (a bare status
+      change recorded no line before 0.6.0), one ``inferred`` event with
+      that status, dated with the latest known date, so the current status
+      and the events agree without inventing a precise date.
+
+    Idempotent: jobs that already have events are skipped.
+    """
+    jobs = conn.execute(
+        "SELECT id, status, status_notes, analyzed_at FROM jobs "
+        "WHERE id NOT IN (SELECT DISTINCT job_id FROM status_events)"
+    ).fetchall()
+    now = datetime.now(timezone.utc).isoformat()
+    for job in jobs:
+        saved_on = str(job["analyzed_at"])[:10]
+        events: list[list] = [["not_applied", saved_on, None, "saved"]]
+        for line in (job["status_notes"] or "").splitlines():
+            match = _STATUS_LINE.match(line)
+            if match and match.group(2) in _STATUSES:
+                events.append(
+                    [match.group(2), match.group(1), match.group(3), "imported"]
+                )
+            elif len(events) > 1:
+                events[-1][2] = f"{events[-1][2]}\n{line}"
+            else:
+                print(
+                    f"runway: kept an unparsed status_notes line for job {job['id']}: "
+                    f"{line!r}",
+                    file=sys.stderr,
+                )
+        real = events[1:] or events
+        latest = real[max(range(len(real)), key=lambda i: (real[i][1], i))]
+        if job["status"] != latest[0]:
+            events.append(
+                [
+                    job["status"],
+                    max(e[1] for e in events),
+                    "Date not recorded (before Runway 0.6.0).",
+                    "inferred",
+                ]
+            )
+        for status, occurred_at, note, source in events:
+            conn.execute(
+                "INSERT INTO status_events (id, job_id, status, occurred_at, "
+                "recorded_at, note, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (uuid.uuid4().hex, job["id"], status, occurred_at, now, note, source),
+            )
+
+
 # schema version -> steps that carry a database from version-1 to it. A step
 # is either a SQL string or a callable taking the open connection, for the
 # cases SQL alone cannot express idempotently.
@@ -168,6 +326,19 @@ _UPGRADES: dict[int, tuple[_UpgradeStep, ...]] = {
         _add_status_notes_column,
         "DROP TRIGGER IF EXISTS resume_versions_no_update",
         _RESUME_NO_UPDATE_TRIGGER,
+    ),
+    6: (
+        "DROP TRIGGER IF EXISTS resume_versions_no_update",
+        _add_resume_kind_column,
+        _RESUME_NO_UPDATE_TRIGGER,
+        _SETTINGS_TABLE,
+    ),
+    7: (
+        _STATUS_EVENTS_TABLE,
+        _STATUS_EVENTS_INDEX,
+        _backfill_status_events,
+        _add_url_key_column,
+        _URL_KEY_INDEX,
     ),
 }
 
@@ -185,7 +356,8 @@ _SCHEMA_STATEMENTS: list[str] = [
         recommendation TEXT,
         notes          TEXT,
         status_notes   TEXT,
-        analyzed_at    TEXT NOT NULL
+        analyzed_at    TEXT NOT NULL,
+        url_key        TEXT
     )
     """,
     """
@@ -202,7 +374,9 @@ _SCHEMA_STATEMENTS: list[str] = [
         parent_id       TEXT REFERENCES resume_versions(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
         job_id          TEXT REFERENCES jobs(id)           ON DELETE RESTRICT ON UPDATE RESTRICT,
         legacy_job_url  TEXT,
-        created_at      TEXT NOT NULL
+        created_at      TEXT NOT NULL,
+        kind            TEXT NOT NULL DEFAULT 'general'
+                        CHECK (kind IN ('general', 'tailored'))
     )
     """,
     """
@@ -212,6 +386,10 @@ _SCHEMA_STATEMENTS: list[str] = [
         declared_at        TEXT NOT NULL
     )
     """,
+    _SETTINGS_TABLE,
+    _STATUS_EVENTS_TABLE,
+    _STATUS_EVENTS_INDEX,
+    _URL_KEY_INDEX,
     "CREATE INDEX idx_jobs_status_score ON jobs(status, score DESC)",
     "CREATE INDEX idx_jobs_analyzed_at ON jobs(analyzed_at DESC)",
     "CREATE INDEX idx_resume_versions_job_id ON resume_versions(job_id)",
@@ -512,7 +690,7 @@ def _migrate_legacy_stores(conn: sqlite3.Connection, db_path: Path) -> None:
             unresolved_count += 1
         conn.execute(
             "INSERT INTO resume_versions (id, label, content, parent_id, "
-            "job_id, legacy_job_url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "job_id, legacy_job_url, created_at, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 version.id,
                 version.label,
@@ -521,6 +699,7 @@ def _migrate_legacy_stores(conn: sqlite3.Connection, db_path: Path) -> None:
                 job_id,
                 legacy_job_url,
                 _normalize_timestamp(version.created_at),
+                "tailored" if version.job_url else "general",
             ),
         )
 
@@ -661,6 +840,8 @@ def _ensure_schema(conn: sqlite3.Connection, db_path: Path) -> None:
             _warn_stale_json_ignored(db_path)
             return
         _migrate_legacy_stores(conn, db_path)
+        _backfill_status_events(conn)
+        _fill_url_keys(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
@@ -670,6 +851,40 @@ def _ensure_schema(conn: sqlite3.Connection, db_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
+
+
+def resolve_db_path() -> tuple[Path, str, str | None]:
+    """Decide which database file to use: (path, source, warning).
+
+    Order: a monkeypatched _DB_PATH (tests) > RUNWAY_DB_PATH > the default.
+    RUNWAY_DB_PATH comes from the plugin's `db_path` setting, so it can be
+    empty (setting unset), or the literal placeholder when a host did not
+    substitute it. Both mean "unset". A relative path is refused, because the
+    working directory differs between sessions and would scatter databases.
+    """
+    if _DB_PATH != _DEFAULT_DB_PATH:
+        return _DB_PATH, "override", None
+    raw = os.environ.get(_DB_PATH_ENV, "").strip()
+    if not raw:
+        return _DEFAULT_DB_PATH, "default", None
+    if "${" in raw:
+        return (
+            _DEFAULT_DB_PATH,
+            "default",
+            f"{_DB_PATH_ENV} held an unsubstituted placeholder ({raw!r}); "
+            f"using the default database.",
+        )
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        return (
+            _DEFAULT_DB_PATH,
+            "default",
+            f"{_DB_PATH_ENV} must be an absolute path, got {raw!r}; using the "
+            f"default database.",
+        )
+    if candidate.suffix == "" or candidate.is_dir():
+        candidate = candidate / "runway.db"
+    return candidate, "setting", None
 
 
 @contextmanager
@@ -707,8 +922,13 @@ def connect(
                     this function, since that phase is the caller's own SQL,
                     not this module's connection-setup machinery.
     """
-    resolved = path if path is not None else _DB_PATH
-    resolved.parent.mkdir(parents=True, exist_ok=True)
+    resolved = path if path is not None else resolve_db_path()[0]
+    try:
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ValueError(
+            f"Cannot create the folder for the database at {resolved}: {exc}"
+        ) from exc
     conn = sqlite3.connect(str(resolved), isolation_level=None, check_same_thread=True)
     try:
         # Setup phase: PRAGMAs, schema check/migration, acquiring the write

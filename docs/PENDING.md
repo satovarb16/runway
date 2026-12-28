@@ -1,0 +1,66 @@
+# Pending: things that couldn't be done from the cloud session
+
+These steps were blocked, not skipped. The cloud session's GitHub access only allows pushes
+to its working branch (`claude/sharp-hypatia-co6sdn`): pushing a tag and creating one through
+the GitHub API were both refused (HTTP 403, "Write access to this GitHub API path is not
+permitted through this proxy"). Try again from a session or a clone that can push tags and
+to `master`. Tick each item off here when it's done.
+
+## Release 0.6.0 (decided Dec 28: skip 0.5.0)
+
+0.4.1 and 0.5.0 are never published on their own: 0.6.0 contains both. The release commit
+is **`8926a63`** on `claude/sharp-hypatia-co6sdn`: the 0.6.0 code (`f78dfd5`) plus the README
+visuals, which only add docs. At that commit: all six version sites
+say 0.6.0, 442 tests pass (plus 7 browser tests that need Playwright, also passing), lint
+passes, `claude plugin validate` passes for the repo and the plugin, a wheel built from it
+works from a clean install, and `master` can fast-forward to it. The 8 eval cases 0.6.0
+changes pass (`plugins/runway/evals/README.md`).
+
+- [ ] **Tag and publish** from your own clone (below), or on GitHub: Releases → Draft a new
+  release → tag `v0.6.0` → Target: **Recent commits** → `8926a63` → Publish. Either one
+  starts the Release workflow: tests, then the PyPI upload,
+  then the `desktop-extension` job, which attaches `runway-0.6.0.mcpb` to the GitHub release.
+  ```
+  git fetch origin claude/sharp-hypatia-co6sdn
+  git tag v0.6.0 8926a63
+  git push origin v0.6.0
+  ```
+- [ ] **Wait for `publish` and `desktop-extension` to go green** (Actions → Release), and
+  check the `.mcpb` is attached to the release. PyPI must have `runway-mcp==0.6.0` before the
+  next step, or every install gets a pin to a version that doesn't exist yet (`RELEASING.md`,
+  step 5).
+- [ ] **Merge `8926a63` into `master`, not the whole branch.** Later commits on the branch are
+  0.7.0 work whose skills may not match the 0.6.0 server.
+  ```
+  git checkout master && git pull
+  git merge --ff-only 8926a63
+  git push origin master
+  ```
+- [ ] **Run the evals against the real server** once 0.6.0 is on PyPI. The pre-release runs
+  used mocks, because the pinned version didn't exist yet. Record it in
+  `plugins/runway/evals/README.md`.
+- [ ] **Write the GitHub release notes** for v0.6.0. Since it's the first release after 0.4.0,
+  they cover three: from 0.4.1, the general resume survives `delete_job`; from 0.5.0, the four
+  commands, two settings, job links and opt-in tailoring; from 0.6.0, real event dates, work
+  authorization you can read and change (and `region`), `list_jobs` at real size, one record
+  per posting, `job_stats` and the dashboard (in the chat in Claude Desktop), and the `.mcpb`.
+
+## Skipped on purpose
+
+- **0.4.1 and 0.5.0 are never published separately.** 0.6.0 contains both. Nothing to do.
+
+## Checks that need a person
+
+- [ ] **GitHub repo description and topics** (`CLAUDE.md`: nothing diffs these). The current
+  description is still accurate: "A memory for your job hunt: which jobs you applied to,
+  what state each is in, and which resume version you sent — plus a live
+  work-authorization warning." Optionally add a `claude-code-skills` topic now that the
+  plugin ships skills. Editing them needs repository settings access.
+- [ ] **Plugin icon.** `claude plugin validate plugins/runway` warns `ICON_MISSING`. It
+  matters only for a developer-portal listing, and the icon is taken only the first time
+  the plugin is submitted there, so add `.claude-plugin/icon.png` (512–2048 px, square)
+  before any submission.
+- [ ] **Claude Desktop check (0.6.0).** Install the 0.6.0 `.mcpb` in Claude Desktop with a
+  real database: the two settings appear, and "show my dashboard" draws it in the
+  conversation. The handshake is tested against the official client in a browser
+  (`tests/test_stats.py`), but no automated test can see Claude Desktop render it.

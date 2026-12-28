@@ -55,4 +55,6 @@ rather than a PR — it will save you the implementation.
 ## Scope
 
 Runway tracks jobs, their status, and which resume version went to each. It is not a CRM:
-no contacts, no recruiter pipelines, no cover letters, no analytics dashboards.
+no contacts, no recruiter pipelines, no cover letters. It has one small, fixed dashboard of
+your own search (a local HTML file, no filters or settings). It is not a general analytics
+tool: a new chart needs a strong case, and "ask Claude" is usually the answer.

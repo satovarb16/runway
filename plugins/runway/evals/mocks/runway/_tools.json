@@ -1,0 +1,684 @@
+{
+  "tools": [
+    {
+      "name": "runway_status",
+      "description": "Whether Runway is set up, what it holds, and its settings. Returns setup.ready and setup.next_step ('save_resume', 'declare_countries' or null), the general resume's label and date, the declared countries, job counts by status, and settings.follow_up_after_days. Never returns resume or posting text.",
+      "inputSchema": {
+        "properties": {},
+        "title": "runway_statusArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "analyze_job",
+      "description": "Call before scoring a job the user pasted or linked. Returns the user's general resume, a scoring guide, and a work-authorization check for `country` against the declared countries. You score the match yourself from the posting text in the conversation; this tool never sees the posting. Pass `country` as one English country name, or a list for a posting open in several ('US or Canada'). Normalize cities and local spellings first. work_authorization.status is authorized, warned, region (the posting names an area like EMEA: ask which countries) or undetermined. Pass `url` if there is one, else a short `custom_title`. Errors: no_resume, no_work_authorization, ambiguous_custom_title, corrupt.",
+      "inputSchema": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Country"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "custom_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Title"
+          }
+        },
+        "required": [
+          "title",
+          "company",
+          "country"
+        ],
+        "title": "analyze_jobArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "save_job_analysis",
+      "description": "Save or update a job: title, company, country, score (0-100), recommendation (APPLY, CONSIDER or SKIP), notes (the analysis), and jd_text (the full posting). A new job needs a url or a custom_title. Pass `id` to update a saved job; with no id, a url for an already-saved posting (even with tracking parameters or another LinkedIn form) updates that job. Omitted fields keep their saved value. possible_duplicate_id in the result means a similar job may already be saved: ask the user.",
+      "inputSchema": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "company": {
+            "title": "Company",
+            "type": "string"
+          },
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "custom_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Title"
+          },
+          "jd_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Jd Text"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recommendation"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          }
+        },
+        "required": [
+          "title",
+          "company",
+          "country"
+        ],
+        "title": "save_job_analysisArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_job",
+      "description": "One saved job by exactly one of id, url or custom_title, with its dated timeline (status events, oldest first) and summaries of the resume versions tailored for it (fetch text with get_resume_version). include_description=true also returns the saved posting text. A custom_title shared by several jobs returns error 'ambiguous' with their ids.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "custom_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Custom Title"
+          },
+          "include_description": {
+            "default": false,
+            "title": "Include Description",
+            "type": "boolean"
+          }
+        },
+        "title": "get_jobArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_jobs",
+      "description": "Saved jobs, 50 a page (limit, offset; total and has_more tell you if there are more). Compact rows; fields='full' adds notes and timelines, or use get_job. Filters: company, title, query (searches title, company, custom_title, notes), status (one or a list), min_score, since (date saved), applied_since / applied_before (YYYY-MM-DD, by applied_at), active_since, stale_for_days (applied or interviewing with no event for N days). sort_by: analyzed_at (newest saved), score, last_activity_at. Statuses: not_applied, applied, interviewing, offer, rejected, withdrawn, ghosted.",
+      "inputSchema": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status"
+          },
+          "min_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Score"
+          },
+          "company": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Company"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 50,
+            "title": "Limit"
+          },
+          "sort_by": {
+            "default": "analyzed_at",
+            "title": "Sort By",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Query"
+          },
+          "applied_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Applied Since"
+          },
+          "applied_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Applied Before"
+          },
+          "active_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Active Since"
+          },
+          "stale_for_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stale For Days"
+          },
+          "offset": {
+            "default": 0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "fields": {
+            "default": "compact",
+            "title": "Fields",
+            "type": "string"
+          }
+        },
+        "title": "list_jobsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_application_status",
+      "description": "Set a saved job's status (not_applied, applied, interviewing, offer, rejected, withdrawn, ghosted) by id or url. Pass occurred_at (YYYY-MM-DD) when it happened on another day than today ('yesterday' -> that date); a later event always wins, so a back-dated one never overrides it. `notes` adds a dated line to status_notes; the analysis in `notes` is never touched. Any status may follow any other.",
+      "inputSchema": {
+        "properties": {
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Occurred At"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "set_application_statusArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "delete_job",
+      "description": "Permanently delete a job saved by mistake (a duplicate, a typo, test data), by id or url. No undo. For a process the user pulled out of, use set_application_status with 'withdrawn' instead. Tailored resume versions are kept and unlinked; the result lists them. Confirm with the user first.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "title": "delete_jobArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "save_resume_version",
+      "description": "Save resume text as a new version; versions are never changed or deleted. The first version has parent_id null and becomes the general resume. Later versions need parent_id. Without job_id the version becomes the new general resume (and clears any pin). With job_id (from save_job_analysis, saved first) it is tailored for that job. Never add a skill the user hasn't confirmed.",
+      "inputSchema": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Parent Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          }
+        },
+        "required": [
+          "content",
+          "label"
+        ],
+        "title": "save_resume_versionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_resume_version",
+      "description": "One resume version's full text, by id, or id='latest' for the newest version of any kind.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "get_resume_versionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "list_resume_versions",
+      "description": "Resume versions newest first, without their text: id, label, kind ('general' or 'tailored'), parent_id, job_id, created_at. Filter by job_id.",
+      "inputSchema": {
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Job Id"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Limit"
+          }
+        },
+        "title": "list_resume_versionsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_general_resume",
+      "description": "Pin which general version analyze_job scores against, or id=null to go back to the newest general version. Tailored versions can't be pinned (error not_general): save their text as a new general version instead.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "set_general_resumeArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "set_work_authorization",
+      "description": "Change the countries the user may legally work in. mode='add' adds countries, 'remove' takes them out, 'replace' (default) sets the whole list; an empty list with 'replace' means authorized nowhere. One English country name per entry. Returns the whole list after the change.",
+      "inputSchema": {
+        "properties": {
+          "countries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Countries",
+            "type": "array"
+          },
+          "mode": {
+            "default": "replace",
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "title": "set_work_authorizationArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "job_stats",
+      "description": "How the search is going: jobs by status, applications per week (last 8), interview rate, median days from applying to a first reply, and applications past the follow-up window (follow_up or possibly_ghosted). small_sample=true means under 5 applications: say the rates are early.",
+      "inputSchema": {
+        "properties": {},
+        "title": "job_statsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_work_authorization",
+      "description": "The countries the user has declared they may legally work in, as they wrote them. declared=false means never declared.",
+      "inputSchema": {
+        "properties": {},
+        "title": "get_work_authorizationArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "show_dashboard",
+      "description": "Show the job-search dashboard (the job_stats numbers on one page). Writes it to an HTML file and returns the path; hosts that support MCP Apps also show it in the chat. Offline, fixed layout, changes no data. If it didn't appear in the chat, offer to open the file.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          }
+        },
+        "title": "show_dashboardArguments",
+        "type": "object"
+      }
+    }
+  ]
+}

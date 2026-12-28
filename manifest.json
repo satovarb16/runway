@@ -1,8 +1,8 @@
 {
-  "mcpb_version": "0.1",
+  "manifest_version": "0.3",
   "name": "runway",
   "display_name": "Runway",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "A memory for your job hunt: which jobs you applied to, what state each is in, and which resume version you sent — plus a live work-authorization warning.",
   "long_description": "Runway remembers your job hunt so you don't have to. Paste a job description into the conversation — the server never fetches it — and Claude extracts the title, company, and country; Runway persists the record, your application status across 7 states, and every tailored resume version you send, linked to the job it was written for.\n\n**The headline query:** \"did I apply to Datadog?\" → `list_jobs(company=\"Datadog\")` → \"yes, and here's the exact resume you sent\" (`get_job` → linked resume versions → `get_resume_version`).\n\n**What it does in one call (`analyze_job`):**\n- Loads your general resume text so Claude can score the fit against the pasted posting (0–100)\n- Compares the job's country against the countries you've declared you may legally work in, and warns on a mismatch — computed live, never cached\n- Returns a scoring rubric Claude applies to produce an `APPLY / CONSIDER / SKIP` recommendation\n\n**Setup:** Tell Claude to save your resume (`save_resume_version`) and declare where you may legally work (`set_work_authorization`) — both are one-time steps before the first `analyze_job` call.\n\n**Storage:** A single local SQLite database. Upgrading from a pre-0.3.0 install migrates your existing `jobs.json`/`resumes.json` automatically and backs up the originals — no action needed.\n\n**How it works:** The tools persist and shape data; Claude drafts and tailors your resume text, scores the fit, and decides what to save. No MCP sampling is used, so it works on any host.",
   "author": {
@@ -30,12 +30,20 @@
       "command": "uvx",
       "args": [
         "--from",
-        "runway-mcp==0.4.0",
+        "runway-mcp==0.6.0",
         "runway-mcp"
-      ]
+      ],
+      "env": {
+        "RUNWAY_DB_PATH": "${user_config.db_path}",
+        "RUNWAY_FOLLOW_UP_DAYS": "${user_config.follow_up_after_days}"
+      }
     }
   },
   "tools": [
+    {
+      "name": "runway_status",
+      "description": "Whether Runway is set up, what it holds (counts, general resume, declared countries) and its settings. Read-only."
+    },
     {
       "name": "analyze_job",
       "description": "Loads your general resume and a scoring guide for a job you are evaluating. Claude scores the match against the job posting text in the conversation and applies the APPLY/CONSIDER/SKIP rules; the server does not fetch postings or score."
@@ -74,7 +82,23 @@
     },
     {
       "name": "set_work_authorization",
-      "description": "Declare the full list of countries you may legally work in (replaces any prior declaration). Required before analyze_job will run: it compares each job's country against this list live and warns on a mismatch, but never blocks or stores the result."
+      "description": "Declare the countries you may legally work in: replace the whole list, or add or remove countries. Required before analyze_job will run: it compares each job's country against this list live and warns on a mismatch, but never blocks or stores the result."
+    },
+    {
+      "name": "set_general_resume",
+      "description": "Choose which saved general resume analyze_job scores jobs against, or clear the choice so the newest general version is used."
+    },
+    {
+      "name": "get_work_authorization",
+      "description": "Read the countries you've declared you may legally work in, exactly as you wrote them."
+    },
+    {
+      "name": "job_stats",
+      "description": "How your search is going: jobs by status, applications per week, interview rate, median days to a reply, and what's past your follow-up window."
+    },
+    {
+      "name": "show_dashboard",
+      "description": "Show your job-search dashboard: inside the chat in Claude Desktop, and as an offline HTML file next to your database."
     }
   ],
   "compatibility": {
@@ -85,6 +109,24 @@
     ],
     "runtimes": {
       "python": ">=3.11"
+    }
+  },
+  "user_config": {
+    "db_path": {
+      "type": "string",
+      "title": "Database file",
+      "description": "Absolute path to the database file. Leave empty for ~/.config/runway-mcp/runway.db",
+      "default": "",
+      "required": false
+    },
+    "follow_up_after_days": {
+      "type": "number",
+      "title": "Follow up after (days)",
+      "description": "How long an application waits before a follow-up is suggested",
+      "default": 10,
+      "min": 1,
+      "max": 365,
+      "required": false
     }
   }
 }

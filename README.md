@@ -4,15 +4,35 @@
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Runway is a memory for your job hunt. You paste a job description into the conversation;
+Runway is a memory for your job hunt. You paste a job description (or share its link);
 Claude scores it, tailors a resume, and Runway remembers which jobs you applied to, what
 state each one is in, and — the part that matters most — **which resume version you sent for
 each job**. Ask "did I apply to Datadog?" months later and get back "yes, and here's the exact
 resume you sent."
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/week-dark.png">
+  <img alt="A week with Runway: on Monday you share your CV and countries; on Tuesday Claude scores a job link 72 out of 100 and saves a tailored resume; on Thursday you say you applied yesterday and Runway records Wednesday's date; three weeks later Runway tells you what's gone quiet and which resume you sent." src="docs/images/week-light.png" width="100%">
+</picture>
+
+**See how it's going.** Ask "how's my search going?" and Claude answers with the numbers and
+offers a dashboard: applications per week, where every job stands, and what's gone quiet. In
+Claude Desktop it appears right in the conversation; in Claude Code it opens as a page.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img alt="The Runway dashboard: 34 applications sent, 4 interviewing, a 12% interview rate and a median of 3.5 days to a reply; a weekly bar chart of applications over 8 weeks; a bar per status; and a table of applications that need a follow-up." src="docs/images/dashboard-light.png" width="100%">
+</picture>
+
+<sub>Sample data. Everything stays in one file on your computer; the server never goes online.</sub>
+
 ## Quick install
 
 ### Option A: Claude Code plugin (recommended — two commands)
+
+**Requires [`uv`](https://docs.astral.sh/uv/getting-started/installation/)** — the plugin
+starts the server with `uvx`. Without it the server fails to start, silently. Check with
+`uvx --version`; install with `pip install uv` if it's missing.
 
 ```
 /plugin marketplace add satovarb16/runway
@@ -49,6 +69,13 @@ this marketplace and its installed plugins for you, and tells you when it did.
 That switch lives on your machine, not in this repo — a plugin author cannot enable it for
 you, which is exactly why it is written down here.
 
+### Option C: Claude Desktop (one file)
+
+Download `runway-<version>.mcpb` from the
+[latest release](https://github.com/satovarb16/runway/releases/latest) and open it; Claude
+Desktop installs it and asks for the same two settings as the plugin. It also needs `uv`.
+In Claude Desktop, `show_dashboard` draws the dashboard right in the conversation.
+
 ### Option B: manual `.mcp.json`
 
 Create a `.mcp.json` file in the directory where you run Claude Code:
@@ -58,7 +85,7 @@ Create a `.mcp.json` file in the directory where you run Claude Code:
   "mcpServers": {
     "runway": {
       "command": "uvx",
-      "args": ["--from", "runway-mcp==0.4.0", "runway-mcp"]
+      "args": ["--from", "runway-mcp==0.6.0", "runway-mcp"]
     }
   }
 }
@@ -101,6 +128,40 @@ never a stored, staleness-prone verdict. See [Work authorization](#step-0b-requi
 below.
 <!-- historical:end -->
 
+### If Runway doesn't respond
+
+Run `/mcp` in Claude Code. If `runway` shows as failed, the usual cause is a missing `uv`
+(see above): install it and restart Claude Code. The first start after installing or
+updating downloads the server, which can take a few seconds.
+
+## Getting started: four commands
+
+The plugin adds four commands. You can type them, or just say what you want and Claude picks
+the right one.
+
+| Command | Use it when you say... | What it does |
+|---|---|---|
+| `/runway:start` | "help", "how do I start", "what's in Runway" | Sets up Runway (your resume, then your countries), or shows what it holds |
+| `/runway:evaluate` | a pasted posting or a job link, "should I apply?" | Scores the job against your resume, asks before saving it, tailors on request |
+| `/runway:log` | "I applied yesterday", "I got an interview", "they rejected me" | Finds the job and records the new status with the date it happened |
+| `/runway:review` | "what should I follow up on?" | Groups active applications into follow up now, waiting, and possibly ghosted |
+
+Start with `/runway:start`. It walks you through the two steps below, one at a time. Nothing is
+saved or changed without asking you first, and deleting a job is never part of a command.
+
+### Settings
+
+Change them with `/plugin configure runway@satovarb`, then restart Claude Code.
+
+| Setting | Default | What it does |
+|---|---|---|
+| Database file | `~/.config/runway-mcp/runway.db` | Where your data lives. Must be an absolute path; a folder gets `runway.db` added. |
+| Follow up after (days) | `10` | How long an application waits before `/runway:review` suggests a follow-up |
+
+Changing the database file starts a new, empty database at that path. Your data is **not**
+moved: to keep it, copy the old file to the new path first. `runway_status` (or
+`/runway:start`) shows which file is in use.
+
 ## Step 0 (required): save your resume
 
 **Do this once before anything else.** `analyze_job` needs a stored resume — without one
@@ -120,9 +181,12 @@ id>`, `job_id=<the id save_job_analysis returned for that job>`) without touchin
 `analyze_job` never scores a job against a resume already rewritten for that same job,
 since that would just be scoring the resume against itself.
 
-**Your "general" resume is the most recent version with no `job_id`** — not
+**Your "general" resume is the most recent version saved without a `job_id`** — not
 necessarily the first one. Those are the same thing until you update your CV, and
-different afterwards.
+different afterwards. Whether a version is general or tailored is fixed when it's saved,
+so deleting a job never turns its tailored resume into your general one. To score against
+an older general version, ask Claude to pin it (`set_general_resume`); saving a new
+general version clears the pin.
 
 Updated your CV? Save it as a new version with `parent_id` set to any existing version's
 id and **no `job_id`**. It becomes your general resume by being the most recent
@@ -139,12 +203,26 @@ You: "I can legally work in the United States and Germany."
 Claude: set_work_authorization(countries=["United States", "Germany"])
 ```
 
-This **replaces** any prior declaration — it's a statement about the whole set, not an
-addition. From then on, every `analyze_job` call compares that job's country against your
-current declaration **live** (never cached, never stored on the job record) and returns one
-of three outcomes in `work_authorization.status`:
+Later changes don't need the whole list again:
 
-- `"authorized"` — the job's country matches a declared one. No warning.
+```
+You: "I got my Canadian work permit."
+Claude: set_work_authorization(countries=["Canada"], mode="add")
+
+You: "Which countries do I have on file?"
+Claude: get_work_authorization()
+```
+
+From then on, every `analyze_job` call compares that job's country against your current
+declaration **live** (never cached, never stored on the job record) and returns one of four
+outcomes in `work_authorization.status`:
+
+- `"authorized"` — the job's country matches a declared one. No warning. For a posting open
+  in several countries (`country=["United States", "Canada"]`, or `"US or Canada"`), one match
+  is enough.
+- `"region"` — the posting names an area, not a country (`"EMEA"`, `"Remote, Europe"`, a bare
+  `"Remote"`). The warning says so and Claude asks which countries it hires in, instead of
+  raising a false alarm.
 - `"warned"` — it doesn't match. `work_authorization.warning` names both the job's country
   and your declared list, exactly as you and the job posting stated them, so a false warning
   caused by an unrecognized spelling is self-diagnosing.
@@ -153,21 +231,30 @@ of three outcomes in `work_authorization.status`:
 
 The warning is advisory only — it never blocks `analyze_job` from returning a result.
 
-## Usage: paste a job, don't link one
+Matching is forgiving about how postings write places: `"Berlin, Germany"` uses the part after
+the comma, `"Austin, TX"` is the United States, `"Remote (US only)"` is the United States,
+accents and local names match (`"Deutschland"`, `"México"`, `"Österreich"`). It's a small
+table, not geocoding, and nothing is looked up online. A city with no country (`"Paris"`)
+still warns, and the warning shows exactly what was compared.
 
-Runway never fetches a job posting. Paste the description into the conversation, and
-Claude extracts what it needs:
+## Usage: paste a job, or share its link
+
+Paste the description into the conversation, or share the link and Claude opens the page with
+its own web tool. The Runway server itself never fetches anything. If the page can't be read
+(a login wall such as LinkedIn, or an expired posting), Claude asks you to paste it instead;
+it never scores a job from a link or a title alone.
 
 ```
-You: "Evaluate this for me — [paste the full job description]"
+You: "Evaluate this for me — [paste the full job description, or a link]"
 Claude:
-  1. Extracts title, company, and country from the pasted text
+  1. Extracts title, company, and country from the posting text
   2. analyze_job(title=..., company=..., country=..., url=<link, if you have one>)
      → your general resume + a scoring guide + a work-authorization check
   3. Scores the match against the posting text already in this conversation
      → APPLY / CONSIDER / SKIP + reasoning
-  4. If APPLY or CONSIDER: tailors your resume and saves it
+  4. Asks before saving the job
      → save_job_analysis(..., jd_text=<the full posting>) returns an id
+  5. If APPLY or CONSIDER, offers to tailor your resume
      → save_resume_version(..., job_id=<that id>)
 ```
 
@@ -185,8 +272,8 @@ trace.
 ## Tracking applications
 
 ```
-You: "I applied to that Datadog role, sent the one-page version."
-Claude: set_application_status(id=<job id>, status="applied",
+You: "I applied to that Datadog role yesterday, sent the one-page version."
+Claude: set_application_status(id=<job id>, status="applied", occurred_at="2026-12-16",
                                notes="sent the one-page version")
 
 You: "Did I apply to Datadog?"
@@ -200,6 +287,15 @@ Application status is one of 7 values: `not_applied`, `applied`, `interviewing`,
 move to any other (a reopened process is real), and `list_jobs(status=...)` takes either a
 single value or a list, so "what's currently in progress" (`applied`, `interviewing`, `offer`)
 is one call, not three.
+
+**Every status change is a dated event.** `occurred_at` is the day it happened, which is
+often not the day you tell Claude. A job's status is its latest event by that date, so
+logging "applied on Dec 1" after "interview on Dec 10" keeps it `interviewing`. Saving a job
+counts as an event too, but never outranks a real one: apply first, save later, and the job
+is still `applied`. Each job carries `applied_at`, `last_activity_at` and
+`days_since_activity`, and `get_job` returns the whole timeline. Jobs from before 0.6.0 get
+their timeline rebuilt from `status_notes` on upgrade; a status change that was never
+dated shows as `approximate`.
 
 ### Two kinds of notes, and why they're separate
 
@@ -248,8 +344,9 @@ nothing to configure.
 **Schema upgrades are automatic, additive, and run once.** When a release adds something to
 the database schema, the first tool call after upgrading applies it to your existing file
 inside a single transaction and stamps the new schema version, so it never runs twice.
-Upgrades only ever *add* — nothing is dropped, rewritten, or reordered, and your rows are
-never touched. Going the other way is refused rather than attempted: a database written by a
+Upgrades only ever *add*: nothing is dropped or reordered, and values you saved are never
+changed. When an upgrade adds a column, it may fill that column for existing rows (0.4.1 marks
+each resume version general or tailored this way). Going the other way is refused rather than attempted: a database written by a
 **newer** runway-mcp than the one you're running raises an error telling you to upgrade the
 package, because the file is fine and silently rewriting it to an older shape is not.
 
@@ -269,6 +366,15 @@ migrated by hand.
 
 ## How it works
 
+```mermaid
+flowchart LR
+    you(["You"]) <-->|"chat"| claude["Claude<br/>reads postings, scores, tailors, drafts"]
+    claude -->|"opens a job link<br/>with its own web tool"| web["Job posting<br/>(a web page)"]
+    claude <-->|"runway commands and tools"| server["Runway server<br/>stores and shapes, never goes online"]
+    server <--> db[("runway.db<br/>on your computer")]
+    server -.->|"show_dashboard"| page["Dashboard<br/>in the chat or as a page"]
+```
+
 Claude Code launches this server over stdio and calls its tools when relevant. You don't
 invoke the tools directly — Claude decides when to call them based on the conversation.
 
@@ -282,6 +388,7 @@ the server only persists what Claude gives it.
 
 | Tool | Status |
 |------|--------|
+| `runway_status` | Working — whether setup is done, what Runway holds, and its settings |
 | `analyze_job` | Working — loads your general resume, a scoring guide, and a live work-authorization check |
 | `save_job_analysis` | Working — persists an analyzed job (upserts by id, then by url) |
 | `get_job` | Working — retrieves one job by id/url/custom_title, with linked resume version summaries |
@@ -291,15 +398,29 @@ the server only persists what Claude gives it.
 | `save_resume_version` | Working — saves a resume version (raw text, append-only) |
 | `get_resume_version` | Working — retrieves a resume version by id or `"latest"` |
 | `list_resume_versions` | Working — lists saved resume versions, newest first |
-| `set_work_authorization` | Working — declares the countries you may legally work in |
+| `set_work_authorization` | Working — declares the countries you may legally work in, or adds or removes one |
+| `get_work_authorization` | Working — reads back the countries you declared |
+| `job_stats` | Working — counts, weekly applications, interview rate, time to reply, what's overdue |
+| `show_dashboard` | Working — shows those numbers as a page: in the chat in Claude Desktop, and as an offline HTML file |
+| `set_general_resume` | Working — pins which general resume jobs are scored against |
 
 ## Tools
+
+### `runway_status() -> RunwayStatus`
+
+Read-only. One small call that answers "is Runway set up, what does it hold, and how is it
+configured?": the installed version, the database file in use, `setup.ready` and
+`setup.next_step` (`"save_resume"`, then `"declare_countries"`, then `null`, the same order
+`analyze_job` checks), the general resume's label and date, the declared countries, job
+counts by status, and the settings. It never returns resume or posting text, so it stays
+small however many jobs you have. `warnings` lists anything worth knowing that isn't an error,
+such as an invalid setting that fell back to its default.
 
 ### `analyze_job(title: str, company: str, country: str, url: str | None = None, custom_title: str | None = None) -> AnalyzeJobResult`
 
 Read-only — writes nothing. Loads your **general resume** and a scoring guide so Claude can
-score the match against the job posting text already in this conversation (the server never
-fetches it). Also runs a live work-authorization comparison for `country` against your current
+score the match against the job posting text in this conversation (pasted, or opened by Claude
+from a link; the server itself never fetches anything). Also runs a live work-authorization comparison for `country` against your current
 declaration.
 
 Preconditions, checked in order:
@@ -341,13 +462,25 @@ the existing value in place, so a bare re-save never wipes your score/notes); ot
 new record. **Never matches by title** — editing a title for clarity never silently creates or
 merges a duplicate.
 
-Setting a `url` that another job already has returns `error="duplicate_url"`; neither record
-changes. Saving without a `url` returns a `message` reminding you the `custom_title` is now the
+**One record per posting, whatever the link.** URLs are matched by a normalized key: tracking
+parameters (`utm_*`, `gh_src`, `lever-source`, `trk`, ...), `http`/`https`, `www.`, a trailing
+slash or `#fragment`, and LinkedIn's several URL forms for one job id don't make a second
+record. Saving a link that points at an already-saved posting updates that job and keeps the
+link you saved first. Moving a `url` onto a job when another job already has that posting
+returns `error="duplicate_url"`; neither record changes.
+
+**Values are checked.** `score` must be a whole number from 0 to 100, and `recommendation`
+one of `APPLY`, `CONSIDER` or `SKIP` (any case); anything else is `error="invalid_input"`.
+
+**Possible duplicates are flagged, never merged.** A new job whose company and title match a
+saved one, ignoring case, punctuation and suffixes like "Inc." or "GmbH", comes back with
+`possible_duplicate_id` and a message, so Claude asks whether it's the same job. Saving without a `url` returns a `message` reminding you the `custom_title` is now the
 only handle to this record — worth surfacing to the user, since they'll need to recall it.
 
 ### `get_job(id: str | None = None, url: str | None = None, custom_title: str | None = None, include_description: bool = False) -> GetJobResult`
 
-Retrieves one job by exactly one of `id`, `url`, or `custom_title`. `has_description` is always
+Retrieves one job by exactly one of `id`, `url`, or `custom_title`, with its dated `timeline`
+(oldest first). `has_description` is always
 present so you can tell a description exists without paying to load it; pass
 `include_description=True` to get the full pasted text back in `description`. Also returns the
 linked resume version **summaries** (no content) — this is the headline query: "did I apply to
@@ -357,16 +490,33 @@ Because `custom_title` isn't unique, matching more than one job returns `error="
 naming every matching id, rather than silently picking one. Unknown id/url/custom_title →
 `error="not_found"`.
 
-### `list_jobs(since: str | None = None, status: str | list[str] | None = None, min_score: int | None = None, company: str | None = None, limit: int | None = None, sort_by: str = "analyzed_at") -> ListJobsResult`
+### `list_jobs(since=None, status=None, min_score=None, company=None, limit=50, sort_by="analyzed_at", title=None, query=None, applied_since=None, applied_before=None, active_since=None, stale_for_days=None, offset=0, fields="compact") -> ListJobsResult`
 
-Lists stored jobs, filtered → sorted → limited. `company` is a case-insensitive substring
-match — this is the headline query, "did I apply to Acme?" `status` takes **one status or a
-list of statuses**, so "what have I applied to" (`applied`, `interviewing`, `offer`, and
-whatever else you consider active) is a single call. `sort_by` is `"analyzed_at"` (default,
-newest first) or `"score"` (descending, unscored jobs last). Job records never include the full
-pasted description (`jd_text`) — only `get_job(include_description=True)` returns it.
+Lists stored jobs, filtered → sorted → paged. Built to stay small however many jobs you
+save: 50 compact rows a page (id, url or custom_title, title, company, status, score,
+recommendation, `applied_at`, `last_activity_at`, `days_since_activity`), with `total` and
+`has_more` so Claude knows when to ask for the next page with `offset`. `fields="full"` adds
+the analysis notes, the timeline text, country and the save time; `get_job` has everything for
+one job. A default page of 50 stays under about 5k tokens (a test checks it at 300 jobs).
 
-### `set_application_status(status: str, id: str | None = None, url: str | None = None, notes: str | None = None) -> SetStatusResult`
+Filters, all combinable:
+
+| Filter | Matches |
+|---|---|
+| `company`, `title` | case-insensitive substring; "did I apply to Acme?" |
+| `query` | one search across title, company, `custom_title` and the analysis notes |
+| `status` | one status or a list, so "what's in progress" is one call |
+| `min_score` | score at least this |
+| `since` | saved on or after this date |
+| `applied_since`, `applied_before` | applied in a date range (by `applied_at`) |
+| `active_since` | any status event on or after this date |
+| `stale_for_days` | still `applied` or `interviewing`, and no event for N days |
+
+`sort_by` is `"analyzed_at"` (default, newest saved first), `"score"` (best first, unscored
+last) or `"last_activity_at"` (most recent event first). Job records never include the full
+pasted description (`jd_text`); only `get_job(include_description=True)` returns it.
+
+### `set_application_status(status: str, id: str | None = None, url: str | None = None, notes: str | None = None, occurred_at: str | None = None) -> SetStatusResult`
 
 Sets a stored job's application status to one of the 7 values: `not_applied`, `applied`,
 `interviewing`, `offer`, `rejected`, `withdrawn`, `ghosted`. **Transitions are deliberately
@@ -375,6 +525,11 @@ because reopened hiring processes are real and the server doesn't get to say oth
 `id` over `url` — it always resolves, even for jobs saved without a URL. Returns
 `error="not_found"` for an unknown id/url, `error="invalid_status"` for an unrecognized value
 (record left unchanged).
+
+`occurred_at` (`YYYY-MM-DD`, default today) is when it happened. The job's `status` becomes
+its latest event by date, so the result's `status` can differ from the `recorded_status` you
+sent; the message says so. A date more than a day ahead is refused (`error="invalid_date"`).
+The result includes the job's whole `timeline`.
 
 `notes` **appends** one dated line to the job's `status_notes` timeline — `[YYYY-MM-DD] applied
 — sent the one-page version` — and **never touches `notes`**, which holds the analysis. Omit it
@@ -436,15 +591,53 @@ versions doesn't dump 20 full resumes into context. Call `get_resume_version` on
 which id you want. Filter to versions tailored for one job with `job_id` (the id
 `save_job_analysis` returned for that job).
 
-### `set_work_authorization(countries: list[str]) -> SetWorkAuthorizationResult`
+### `set_general_resume(id: str | None) -> SetGeneralResumeResult`
 
-Declares the **full** list of countries you may legally work in — **replaces** any prior
-declaration, it does not add to it. Pass an empty list to explicitly declare you're authorized
+Chooses which saved general resume `analyze_job` scores jobs against. Without a pin, the
+newest general version is used; saving a new general version clears the pin, so "I updated
+my CV" always takes effect. Only general versions can be pinned (`error="not_general"`
+otherwise): to score against a tailored version, save its text as a new general version.
+`id=None` clears the pin.
+
+If you used `delete_job` on 0.4.0, a resume tailored for the deleted job may have become your
+general resume. Check which one `analyze_job` names, and pin the right one if it's wrong.
+
+### `set_work_authorization(countries: list[str], mode: str = "replace") -> SetWorkAuthorizationResult`
+
+Declares the countries you may legally work in. `mode="replace"` (default) sets the **full**
+list; `"add"` adds countries and `"remove"` takes them out, so a change never means restating
+the rest. The result is always the whole list after the change, plus `added`, `removed` and
+`not_declared` (a country you asked to remove that wasn't there). Pass an empty list to explicitly declare you're authorized
 nowhere (distinct from never having called this tool at all — `analyze_job` treats the two
 differently). Country names are free text; the server canonicalizes common spellings (`"USA"`,
 `"United States"`, `"U.S."` all match) but never rejects an unrecognized one — it echoes back
 both the raw text you gave and the canonical form it stored, so a misread is visible
 immediately rather than causing a silent false warning later.
+
+### `get_work_authorization() -> GetWorkAuthorizationResult`
+
+Read-only. The countries you've declared, as you wrote them and as matched, with the date of
+the last change. `declared=false` means you never declared any (so `analyze_job` would
+refuse); `declared=true` with an empty list means "authorized nowhere".
+
+### `job_stats() -> JobStats`
+
+Read-only. How the search is going, from the dates things happened: jobs by status,
+applications per week for the last 8 weeks, the interview rate (applied jobs that reached
+`interviewing` or `offer`), the median days from applying to a first reply (an interview, an
+offer or a rejection), and the applications past your follow-up window, marked `follow_up` or
+`possibly_ghosted` (more than three times the window). `small_sample` is true under 5
+applications, when rates say little.
+
+### `show_dashboard(path: str | None = None) -> ShowDashboardResult`
+
+Shows the same numbers as `job_stats` on one page. **In Claude Desktop** the page appears inside
+the conversation (it's an [MCP App](https://modelcontextprotocol.io/extensions/apps)). **Everywhere**,
+including Claude Code in a terminal, it's also written to an HTML file and the path is returned;
+by default `dashboard.html` next to your database. The page is fixed (headline numbers,
+applications per week, where every job stands, what needs attention), follows your system's
+light or dark mode, has "Show as table" under each chart, and loads nothing from anywhere: the
+in-chat version carries the official MCP Apps client inside it. It changes no data.
 
 ## Tool vs. reasoning boundary
 

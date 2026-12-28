@@ -1,0 +1,55 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+:root { color-scheme: light dark; --bg:#f7f7f5; --card:#fff; --border:#e4e4e0; --text:#1f1f1e; --muted:#6b6b66;
+  --accent:#257de0; --accent-soft:#e8f1fc; --you:#f0efea; --ok:#2f8f4e; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0d0d0d; --card:#1b1b1b; --border:#2e2e2c; --text:#ececea; --muted:#a2a29c;
+  --accent:#338ced; --accent-soft:#17283d; --you:#262624; --ok:#5cc07c; } }
+* { box-sizing: border-box; } body { margin:0; background:var(--bg); font: 15px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--text); }
+.wrap { width: 1000px; padding: 36px 40px 40px; }
+h1 { font-size: 22px; margin: 0 0 4px; } .lede { color: var(--muted); margin: 0 0 22px; }
+.grid { display:grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px 18px 16px; }
+.when { font-size:12px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; display:flex; justify-content:space-between; }
+.cmd { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--accent); background:var(--accent-soft); padding:1px 7px; border-radius:999px; text-transform:none; letter-spacing:0; }
+.you { background:var(--you); border-radius:12px 12px 12px 4px; padding:9px 12px; margin-bottom:12px; }
+.saved { border-left:3px solid var(--accent); padding: 2px 0 2px 12px; }
+.row { display:flex; gap:8px; align-items:baseline; margin: 3px 0; }
+.k { color:var(--muted); min-width: 92px; font-size:13px; } .v { font-weight:500; }
+.pill { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent); }
+.ok { color: var(--ok); font-weight:600; }
+.mono { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.foot { margin-top: 18px; color: var(--muted); font-size: 12px; }
+</style></head><body><div class="wrap">
+<h1>A week with Runway</h1>
+<p class="lede">You talk to Claude as usual. Runway remembers what happened, and when.</p>
+<div class="grid">
+  <div class="card"><div class="when"><span>Monday</span><span class="cmd">/runway:start</span></div>
+    <div class="you">Here's my CV, resume.pdf. I'm a US citizen and just got a Canadian work permit.</div>
+    <div class="saved">
+      <div class="row"><span class="k">Resume</span><span class="v">General v1</span><span class="ok">✓ saved</span></div>
+      <div class="row"><span class="k">Can work in</span><span class="v">United States, Canada</span></div>
+    </div></div>
+  <div class="card"><div class="when"><span>Tuesday</span><span class="cmd">/runway:evaluate</span></div>
+    <div class="you">Should I apply? jobs.ashbyhq.com/lumenhealth/7c1e2f</div>
+    <div class="saved">
+      <div class="row"><span class="k">Job</span><span class="v">Senior Backend Engineer · Lumen Health</span></div>
+      <div class="row"><span class="k">Fit</span><span class="v">72 / 100</span><span class="pill">APPLY</span></div>
+      <div class="row"><span class="k">Scored against</span><span class="v">General v1</span></div>
+      <div class="row"><span class="k">Tailored</span><span class="v">Lumen Health — tailored</span><span class="ok">✓ saved</span></div>
+    </div></div>
+  <div class="card"><div class="when"><span>Thursday</span><span class="cmd">/runway:log</span></div>
+    <div class="you">I applied to Lumen yesterday with the tailored one.</div>
+    <div class="saved">
+      <div class="row"><span class="k">Status</span><span class="v">applied</span><span class="mono">Wed, Dec 16</span></div>
+      <div class="row"><span class="k">Sent</span><span class="v">Lumen Health — tailored</span></div>
+      <div class="row"><span class="k">Timeline</span><span class="v mono">saved Dec 15 → applied Dec 16</span></div>
+    </div></div>
+  <div class="card"><div class="when"><span>Three weeks later</span><span class="cmd">/runway:review</span></div>
+    <div class="you">Did I ever hear back from Lumen? What should I follow up on?</div>
+    <div class="saved">
+      <div class="row"><span class="k">Lumen Health</span><span class="v">applied Dec 16 · quiet 21 days</span></div>
+      <div class="row"><span class="k">Follow up now</span><span class="v">Lumen Health, Datadog</span></div>
+      <div class="row"><span class="k">Resume sent</span><span class="v">Lumen Health — tailored</span><span class="ok">✓ on file</span></div>
+    </div></div>
+</div>
+<div class="foot">Illustration. Your data stays in one file on your computer.</div>
+</div></body></html>

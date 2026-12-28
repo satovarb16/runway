@@ -67,6 +67,11 @@ in all six places below.**
    > If the run fails *before* the upload step, delete the tag
    > (`git push origin :vX.Y.Z`), fix, and re-cut it. Once PyPI accepts an upload that
    > number is burned for good — but nothing is published until every check has passed.
+   After `publish`, the `desktop-extension` job builds `dist/runway-X.Y.Z.mcpb` with
+   `scripts/build_mcpb.sh` and attaches it to the GitHub release (creating the release if
+   needed). It runs only when the upload succeeded, because the bundle pins the PyPI version.
+   To build one by hand: `scripts/build_mcpb.sh` (needs node).
+
 5. **Wait for the `publish` job to go green, then merge to `master`.** Not "wait for the
    tag" — the tag is up the moment you push it, but the pin names a *PyPI version*, and
    that version does not exist until the upload finishes a few minutes later.

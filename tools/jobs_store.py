@@ -18,15 +18,17 @@ get_job and list_jobs's `company` filter are PR3a's, not this module's.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import uuid
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_serializer
 
 from tools._db import connect, _normalize_timestamp
+from tools._urls import url_key
 from tools.resumes import ResumeVersionSummary
 
 # ---------------------------------------------------------------------------
@@ -73,6 +75,27 @@ class StoredJob(BaseModel):
     # only ever appended to.
     notes: str | None = None
     status_notes: str | None = None
+    # Derived from status_events, never stored on the row. Dates, not times.
+    applied_at: str | None = None  # first `applied` event
+    last_activity_at: str | None = None  # latest event of any kind
+    days_since_activity: int | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler):
+        # An absent field reads the same as null and costs nothing: at 50 jobs
+        # a page, the nulls alone were a fifth of list_jobs' output.
+        return {k: v for k, v in handler(self).items() if v is not None}
+
+
+class StatusEvent(BaseModel):
+    """One dated entry in a job's timeline."""
+
+    status: str
+    occurred_at: str  # YYYY-MM-DD, when it happened
+    note: str | None = None
+    # True for events reconstructed when upgrading to 0.6.0 from a status
+    # change that recorded no date.
+    approximate: bool = False
 
 
 class SaveJobResult(BaseModel):
@@ -96,7 +119,12 @@ class ListJobsResult(BaseModel):
 
     success: bool
     jobs: list[StoredJob] = []
-    count: int = 0
+    count: int = 0  # jobs in this page
+    total: int = 0  # jobs matching the filters, across all pages
+    offset: int = 0
+    has_more: bool = False
+    # "compact" leaves out notes, status_notes, country and analyzed_at.
+    fields: str = "compact"
     error_message: str | None = None
 
 
@@ -110,6 +138,7 @@ class GetJobResult(BaseModel):
     # makes the jd_text opt-in discoverable without dragging it into
     # context by default (include_description=False is the default).
     resume_versions: list[ResumeVersionSummary] = []
+    timeline: list[StatusEvent] = []  # oldest first
     # "not_found" | "invalid_input" | "corrupt" | "ambiguous" (custom_title
     # matched more than one job — see get_job's docstring)
     error: str | None = None
@@ -122,13 +151,19 @@ class SetStatusResult(BaseModel):
     success: bool
     id: str | None = None
     url: str | None = None
-    status: str | None = None
+    status: str | None = None  # the job's status after this call
     previous_status: str | None = None
+    # What this call recorded. Differs from `status` when the event is dated
+    # before a later one: logging "applied on Dec 1" after "interviewing on
+    # Dec 10" keeps the job interviewing.
+    recorded_status: str | None = None
+    occurred_at: str | None = None
     # The timeline as it stands AFTER this call, so the caller can see what
     # was recorded without a second round trip.
     status_notes: str | None = None
+    timeline: list[StatusEvent] = []
     error: str | None = (
-        None  # "not_found" | "corrupt" | "invalid_status" | "invalid_input" | "write_error"
+        None  # "not_found" | "corrupt" | "invalid_status" | "invalid_input" | "invalid_date" | "write_error"
     )
     message: str | None = None
 
@@ -161,12 +196,145 @@ class DeleteJobResult(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+# Every read of a job goes through this, so applied_at and last_activity_at
+# are always the events' answer and never a stored copy that could drift.
+_JOB_SELECT = (
+    "SELECT jobs.*, "
+    "(SELECT MIN(e.occurred_at) FROM status_events e "
+    " WHERE e.job_id = jobs.id AND e.status = 'applied') AS applied_at, "
+    "(SELECT MAX(e.occurred_at) FROM status_events e "
+    " WHERE e.job_id = jobs.id) AS last_activity_at "
+    "FROM jobs"
+)
+
+
+_DEFAULT_LIST_LIMIT = 50
+_RECOMMENDATIONS = ("APPLY", "CONSIDER", "SKIP")
+
+# "Datadog, Inc." and "datadog" are one company for the duplicate warning.
+_LEGAL_SUFFIXES = frozenset(
+    "inc incorporated llc ltd limited gmbh corp corporation co company plc ag sa sas "
+    "bv nv srl spa oy ab as pty".split()
+)
+_WORDS_RE = re.compile(r"[^\w]+")
+
+
+def _name_key(text: str) -> str:
+    words = [w for w in _WORDS_RE.split(text.lower()) if w]
+    while words and words[-1] in _LEGAL_SUFFIXES:
+        words.pop()
+    return " ".join(words)
+
+
+def _similar_job(
+    conn: sqlite3.Connection, company: str, title: str, exclude_id: str
+) -> str | None:
+    """Another job with the same company and title, after normalizing both.
+
+    A warning only: two genuinely different roles can share a title, so
+    nothing is ever merged automatically.
+    """
+    company_key, title_key = _name_key(company), _name_key(title)
+    for row in conn.execute(
+        "SELECT id, company, title FROM jobs WHERE id != ? ORDER BY analyzed_at",
+        (exclude_id,),
+    ):
+        if (
+            _name_key(row["company"]) == company_key
+            and _name_key(row["title"]) == title_key
+        ):
+            return row["id"]
+    return None
+
+
+# Left out of compact list_jobs rows. last_activity_at stands in for the save
+# timestamp, and get_job has everything.
+_FULL_ONLY = ("notes", "status_notes", "country", "analyzed_at")
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
 def _row_to_stored_job(row: sqlite3.Row) -> StoredJob:
-    return StoredJob.model_validate(dict(row))
+    data = dict(row)
+    data.pop("url_key", None)  # a matching key, not part of the record
+    last = data.get("last_activity_at")
+    if last:
+        data["days_since_activity"] = max(
+            0, (_today() - date.fromisoformat(last[:10])).days
+        )
+    return StoredJob.model_validate(data)
+
+
+def _timeline(conn: sqlite3.Connection, job_id: str) -> list[StatusEvent]:
+    rows = conn.execute(
+        "SELECT status, occurred_at, note, source FROM status_events "
+        "WHERE job_id = ? ORDER BY occurred_at, rowid",
+        (job_id,),
+    ).fetchall()
+    return [
+        StatusEvent(
+            status=r["status"],
+            occurred_at=r["occurred_at"],
+            note=r["note"],
+            approximate=r["source"] == "inferred",
+        )
+        for r in rows
+    ]
+
+
+def _record_event(
+    conn: sqlite3.Connection,
+    job_id: str,
+    status: str,
+    occurred_at: str,
+    note: str | None = None,
+    source: str = "logged",
+) -> str:
+    """Insert one event and return the job's status after it.
+
+    That is the latest event by date, except that the job's own "saved"
+    event never outranks a real one (a job saved today and applied to
+    yesterday is applied).
+    """
+    conn.execute(
+        "INSERT INTO status_events (id, job_id, status, occurred_at, recorded_at, "
+        "note, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            uuid.uuid4().hex,
+            job_id,
+            status,
+            occurred_at,
+            datetime.now(timezone.utc).isoformat(),
+            note,
+            source,
+        ),
+    )
+    return conn.execute(
+        "SELECT status FROM status_events WHERE job_id = ? "
+        "ORDER BY source = 'saved', occurred_at DESC, rowid DESC LIMIT 1",
+        (job_id,),
+    ).fetchone()["status"]
+
+
+def _parse_occurred_at(value: str | None) -> tuple[str | None, str | None]:
+    """(YYYY-MM-DD, None) or (None, error message). None means today."""
+    if value is None or not value.strip():
+        return _today().isoformat(), None
+    text = value.strip()
+    try:
+        day = date.fromisoformat(text[:10])
+    except ValueError:
+        return None, f"occurred_at must be a date like 2026-12-14, got {value!r}."
+    # One day of slack: the user's local date can be a day ahead of UTC.
+    if day > _today() + timedelta(days=1):
+        return None, f"occurred_at {day.isoformat()} is in the future."
+    return day.isoformat(), None
 
 
 def _append_status_note(
-    existing: str | None, status: str, note: str | None
+    existing: str | None, status: str, note: str | None, on: str | None = None
 ) -> str | None:
     """Append one dated line to the application timeline.
 
@@ -182,16 +350,27 @@ def _append_status_note(
     if note is None:
         return existing
 
-    stamped = f"[{datetime.now(timezone.utc).date().isoformat()}] {status} — {note}"
+    stamped = f"[{on or _today().isoformat()}] {status} — {note}"
     return stamped if not existing else f"{existing}\n{stamped}"
 
 
 def _find_job_by_id(conn: sqlite3.Connection, id: str) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM jobs WHERE id = ?", (id,)).fetchone()
+    return conn.execute(f"{_JOB_SELECT} WHERE id = ?", (id,)).fetchone()
 
 
 def _find_job_by_url(conn: sqlite3.Connection, url: str) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM jobs WHERE url = ?", (url,)).fetchone()
+    """Exact URL first; then the same posting under another link (see _urls.py).
+
+    Exact first, so two jobs that share a key from before 0.6.0 (when
+    nothing matched them) are still told apart by the URL as stored.
+    """
+    row = conn.execute(f"{_JOB_SELECT} WHERE url = ?", (url,)).fetchone()
+    if row is None and url_key(url):
+        row = conn.execute(
+            f"{_JOB_SELECT} WHERE url_key = ? ORDER BY analyzed_at LIMIT 1",
+            (url_key(url),),
+        ).fetchone()
+    return row
 
 
 def _escape_like(value: str) -> str:
@@ -231,7 +410,7 @@ def _find_job_id_by_url(url: str, conn: sqlite3.Connection | None = None) -> str
                     caller can distinguish "corrupt" from "no match").
     """
     with nullcontext(conn) if conn is not None else connect() as c:
-        row = c.execute("SELECT id FROM jobs WHERE url = ?", (url,)).fetchone()
+        row = _find_job_by_url(c, url)
     return row["id"] if row is not None else None
 
 
@@ -328,6 +507,29 @@ def save_job_analysis(
         SaveJobResult with success=True, id, url, custom_title, updated flag
         on success; success=False with error/message on failure.
     """
+    # Value checks first: a score of 250 or a recommendation of "DEFINITELY"
+    # used to be stored as given (docs/REVIEW-2026-12.md).
+    if score is not None and not (
+        isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
+    ):
+        return SaveJobResult(
+            success=False,
+            error="invalid_input",
+            message=f"score must be a whole number from 0 to 100, got {score!r}.",
+        )
+    if recommendation is not None:
+        normalized = recommendation.strip().upper()
+        if normalized not in _RECOMMENDATIONS:
+            return SaveJobResult(
+                success=False,
+                error="invalid_input",
+                message=(
+                    f"recommendation must be one of {', '.join(_RECOMMENDATIONS)}, "
+                    f"got {recommendation!r}."
+                ),
+            )
+        recommendation = normalized
+
     try:
         with connect(write=True) as conn:
             if id is not None:
@@ -352,6 +554,29 @@ def save_job_analysis(
             final_url = (
                 url if url is not None else (existing["url"] if existing else None)
             )
+            if (
+                existing is not None
+                and url is not None
+                and existing["url"]
+                and url_key(url) == url_key(existing["url"])
+            ):
+                # The same posting under another link (tracking parameters,
+                # www., a trailing slash): keep the link already saved.
+                final_url = existing["url"]
+            if url is not None and final_url == url:
+                clash = conn.execute(
+                    "SELECT id, url FROM jobs WHERE url_key = ? AND id != ?",
+                    (url_key(url), target_id),
+                ).fetchone()
+                if clash is not None:
+                    return SaveJobResult(
+                        success=False,
+                        error="duplicate_url",
+                        message=(
+                            f"Job {clash['id']} already has this posting "
+                            f"({clash['url']!r})."
+                        ),
+                    )
             final_custom_title = (
                 custom_title
                 if custom_title is not None
@@ -413,8 +638,8 @@ def save_job_analysis(
                 if updated:
                     conn.execute(
                         "UPDATE jobs SET url=?, custom_title=?, title=?, company=?, "
-                        "country=?, score=?, recommendation=?, notes=?, analyzed_at=? "
-                        "WHERE id=?",
+                        "country=?, score=?, recommendation=?, notes=?, analyzed_at=?, "
+                        "url_key=? WHERE id=?",
                         (
                             final_url,
                             final_custom_title,
@@ -425,14 +650,15 @@ def save_job_analysis(
                             final_recommendation,
                             final_notes,
                             analyzed_at,
+                            url_key(final_url),
                             target_id,
                         ),
                     )
                 else:
                     conn.execute(
                         "INSERT INTO jobs (id, url, custom_title, title, company, "
-                        "country, status, score, recommendation, notes, analyzed_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "country, status, score, recommendation, notes, analyzed_at, "
+                        "url_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             target_id,
                             final_url,
@@ -445,6 +671,7 @@ def save_job_analysis(
                             final_recommendation,
                             final_notes,
                             analyzed_at,
+                            url_key(final_url),
                         ),
                     )
             except sqlite3.IntegrityError as exc:
@@ -455,6 +682,15 @@ def save_job_analysis(
                         message=f"Another job already has url {final_url!r}.",
                     )
                 raise
+
+            if not updated:
+                _record_event(
+                    conn,
+                    target_id,
+                    ApplicationStatus.NOT_APPLIED.value,
+                    analyzed_at[:10],
+                    source="saved",
+                )
 
             if jd_text is not None:
                 conn.execute(
@@ -467,15 +703,16 @@ def save_job_analysis(
             # one branch rather than recomputing the same condition twice.
             possible_duplicate_id = None
             message = None
+            if not updated:
+                possible_duplicate_id = _similar_job(conn, company, title, target_id)
+                if possible_duplicate_id:
+                    message = (
+                        f"A job with the same company and title is already saved "
+                        f"(id {possible_duplicate_id}). Ask the user whether this is "
+                        f"the same job; if so, keep that one and delete this new record."
+                    )
             if not updated and final_url is None:
-                dup = conn.execute(
-                    "SELECT id FROM jobs WHERE company = ? AND title = ? AND id != ?",
-                    (company, title, target_id),
-                ).fetchone()
-                if dup is not None:
-                    possible_duplicate_id = dup["id"]
-
-                message = (
+                message = (message + " " if message else "") + (
                     f"Saved with custom_title={final_custom_title!r} and "
                     f"id={target_id!r} — no url was given. Keep the id: pass "
                     f"it back as `id` to set_application_status or a future "
@@ -507,31 +744,55 @@ def list_jobs(
     status: str | list[str] | None = None,
     min_score: int | None = None,
     company: str | None = None,
-    limit: int | None = None,
+    limit: int | None = _DEFAULT_LIST_LIMIT,
     sort_by: str = "analyzed_at",
+    title: str | None = None,
+    query: str | None = None,
+    applied_since: str | None = None,
+    applied_before: str | None = None,
+    active_since: str | None = None,
+    stale_for_days: int | None = None,
+    offset: int = 0,
+    fields: str = "compact",
 ) -> ListJobsResult:
-    """Return stored job records with optional filtering, sorting, and limiting.
+    """Return stored job records with optional filtering, sorting, and paging.
 
-    Pipeline order: FILTER -> SORT -> LIMIT, expressed as WHERE/ORDER BY/
-    LIMIT (D9). Arguments are validated in Python BEFORE any SQL is built, so
-    an invalid status still produces the "use one of: ..." message rather
+    Pipeline order: FILTER -> SORT -> OFFSET/LIMIT, expressed as WHERE/ORDER
+    BY/LIMIT (D9). Arguments are validated in Python BEFORE any SQL is built,
+    so an invalid status still produces the "use one of: ..." message rather
     than a raw SQL error. This tool NEVER raises.
 
+    Compact by default: a list is for finding jobs, get_job is for reading
+    one. Without that, 150 saved jobs with notes and timelines came to about
+    23k tokens in one call (docs/REVIEW-2026-12.md).
+
     Args:
-        since:     ISO-8601 string cutoff (inclusive).
+        since:     ISO-8601 cutoff on the date the job was SAVED (inclusive).
         status:    One ApplicationStatus value, or a list to match any member.
         min_score: Minimum score threshold (inclusive). None scores excluded.
         company:   Substring match against company, case-insensitive
                     (lower() on both sides, ASCII-only — SQLite's lower()
                     does not fold non-ASCII). This is SC-1, the release's
                     headline query ("did I apply to Acme?") — D9.
-        limit:     Maximum number of records to return (after sort).
-        sort_by:   "analyzed_at" (default, newest first) or "score"
-                   (descending, None scores last).
+        limit:     Page size, default 50.
+        sort_by:   "analyzed_at" (default, newest saved first), "score"
+                   (descending, None scores last) or "last_activity_at"
+                   (most recent event first).
+        title:     Substring match against the job title, case-insensitive.
+        query:     Substring match against title, company, custom_title or
+                   the analysis notes, case-insensitive.
+        applied_since / applied_before: Date range (YYYY-MM-DD, inclusive /
+                   exclusive) on applied_at, the first `applied` event.
+        active_since: Jobs with any event on or after this date.
+        stale_for_days: Jobs still `applied` or `interviewing` whose latest
+                   event is at least this many days ago.
+        offset:    Rows to skip, for the next page.
+        fields:    "compact" (default) or "full" (adds notes, status_notes,
+                   country, analyzed_at).
 
     Returns:
-        ListJobsResult with success=True and filtered/sorted records on
-        success; success=False with error_message on failure.
+        ListJobsResult with success=True, the page of jobs, total and
+        has_more; success=False with error_message on failure.
     """
     where_clauses: list[str] = []
     params: list[object] = []
@@ -586,7 +847,7 @@ def list_jobs(
         wanted = []
         for value in requested:
             try:
-                wanted.append(ApplicationStatus(value).value)
+                wanted.append(ApplicationStatus(str(value).strip().lower()).value)
             except ValueError:
                 return ListJobsResult(
                     success=False,
@@ -603,33 +864,87 @@ def list_jobs(
         where_clauses.append("score IS NOT NULL AND score >= ?")
         params.append(min_score)
 
-    if sort_by == "analyzed_at":
-        order_clause = "ORDER BY analyzed_at DESC"
-    elif sort_by == "score":
-        order_clause = "ORDER BY score DESC"
-    else:
+    for name, value, columns in (
+        ("title", title, ("title",)),
+        ("query", query, ("title", "company", "custom_title", "notes")),
+    ):
+        if value is None:
+            continue
+        if not value.strip():
+            return ListJobsResult(success=False, error_message=f"{name} is empty.")
+        where_clauses.append(
+            "("
+            + " OR ".join(f"lower({c}) LIKE lower(?) ESCAPE '\\'" for c in columns)
+            + ")"
+        )
+        params.extend([f"%{_escape_like(value.strip())}%"] * len(columns))
+
+    for name, value, clause in (
+        ("applied_since", applied_since, "applied_at >= ?"),
+        ("applied_before", applied_before, "applied_at < ?"),
+        ("active_since", active_since, "last_activity_at >= ?"),
+    ):
+        if value is None:
+            continue
+        try:
+            day = date.fromisoformat(value.strip()[:10]).isoformat()
+        except ValueError:
+            return ListJobsResult(
+                success=False,
+                error_message=f"{name} must be a date like 2026-12-14, got {value!r}.",
+            )
+        where_clauses.append(clause)
+        params.append(day)
+
+    if stale_for_days is not None:
+        if stale_for_days < 1:
+            return ListJobsResult(
+                success=False, error_message="stale_for_days must be 1 or more."
+            )
+        where_clauses.append(
+            "status IN ('applied', 'interviewing') AND last_activity_at <= ?"
+        )
+        params.append((_today() - timedelta(days=stale_for_days)).isoformat())
+
+    orders = {
+        "analyzed_at": "ORDER BY analyzed_at DESC",
+        "score": "ORDER BY score DESC",
+        "last_activity_at": "ORDER BY last_activity_at DESC, analyzed_at DESC",
+    }
+    if sort_by not in orders:
         return ListJobsResult(
             success=False,
-            error_message=f"Invalid sort_by: {sort_by!r} (use 'analyzed_at' or 'score')",
+            error_message=(
+                f"Invalid sort_by: {sort_by!r} (use one of: {', '.join(orders)})"
+            ),
         )
-
-    if limit is not None and limit <= 0:
+    if fields not in ("compact", "full"):
+        return ListJobsResult(
+            success=False,
+            error_message=f"Invalid fields: {fields!r} (use 'compact' or 'full')",
+        )
+    if limit is None:
+        limit = _DEFAULT_LIST_LIMIT
+    if limit <= 0:
         return ListJobsResult(
             success=False,
             error_message="limit must be a positive integer",
         )
+    if offset < 0:
+        return ListJobsResult(success=False, error_message="offset must be 0 or more.")
 
-    sql = "SELECT * FROM jobs"
+    # The derived dates are columns of the inner SELECT, so they can be
+    # filtered and sorted like stored ones.
+    base = f"SELECT * FROM ({_JOB_SELECT}) AS j"
     if where_clauses:
-        sql += " WHERE " + " AND ".join(where_clauses)
-    sql += f" {order_clause}"
-    if limit is not None:
-        sql += " LIMIT ?"
-        params.append(limit)
+        base += " WHERE " + " AND ".join(where_clauses)
 
     try:
         with connect() as conn:
-            rows = conn.execute(sql, params).fetchall()
+            total = conn.execute(f"SELECT COUNT(*) FROM ({base})", params).fetchone()[0]
+            rows = conn.execute(
+                f"{base} {orders[sort_by]} LIMIT ? OFFSET ?", [*params, limit, offset]
+            ).fetchall()
             jobs = [_row_to_stored_job(r) for r in rows]
     except (ValueError, sqlite3.Error) as exc:
         # sqlite3.Error too: connect() leaves caller-phase statements
@@ -637,7 +952,17 @@ def list_jobs(
         # check and then fails on this SELECT as a raw sqlite3.DatabaseError.
         return ListJobsResult(success=False, error_message=str(exc))
 
-    return ListJobsResult(success=True, jobs=jobs, count=len(jobs))
+    if fields == "compact":
+        jobs = [j.model_copy(update=dict.fromkeys(_FULL_ONLY)) for j in jobs]
+    return ListJobsResult(
+        success=True,
+        jobs=jobs,
+        count=len(jobs),
+        total=total,
+        offset=offset,
+        has_more=offset + len(jobs) < total,
+        fields=fields,
+    )
 
 
 def set_application_status(
@@ -645,6 +970,7 @@ def set_application_status(
     id: str | None = None,
     url: str | None = None,
     notes: str | None = None,
+    occurred_at: str | None = None,
 ) -> SetStatusResult:
     """Set the application status of a stored job record, by id or url.
 
@@ -666,9 +992,13 @@ def set_application_status(
                 withdrawn, ghosted.
         id:     Job id (preferred — always resolvable, unlike url).
         url:    Alternate lookup key when id is not known.
-        notes:  Optional follow-up note, appended to the timeline as
-                "[YYYY-MM-DD] <status> — <note>". Omitted, the timeline is
-                left untouched and only the status changes.
+        notes:  Optional follow-up note, appended to status_notes as
+                "[YYYY-MM-DD] <status> — <note>". Omitted, status_notes is
+                left untouched; the dated event is recorded either way.
+        occurred_at: The date it happened (YYYY-MM-DD), default today. The
+                job's status becomes that of its latest event by this date,
+                so a back-dated event never overrides a later one. A date
+                more than a day in the future is refused.
 
     Returns:
         SetStatusResult with success=True, id, url, status, previous_status
@@ -677,7 +1007,7 @@ def set_application_status(
         error/message on a store failure.
     """
     try:
-        status_member = ApplicationStatus(status)
+        status_member = ApplicationStatus(status.strip().lower())
     except ValueError:
         return SetStatusResult(
             success=False,
@@ -687,6 +1017,10 @@ def set_application_status(
                 f"{', '.join(m.value for m in ApplicationStatus)})"
             ),
         )
+
+    day, date_error = _parse_occurred_at(occurred_at)
+    if date_error:
+        return SetStatusResult(success=False, error="invalid_date", message=date_error)
 
     try:
         with connect(write=True) as conn:
@@ -706,24 +1040,36 @@ def set_application_status(
 
             previous_status = row["status"]
             final_status_notes = _append_status_note(
-                row["status_notes"], status_member.value, notes
+                row["status_notes"], status_member.value, notes, day
             )
+            current = _record_event(conn, row["id"], status_member.value, day, notes)
 
             # `notes` is deliberately absent from this UPDATE. The analysis
             # is not this tool's to touch — use save_job_analysis for that.
             conn.execute(
                 "UPDATE jobs SET status=?, status_notes=? WHERE id=?",
-                (status_member.value, final_status_notes, row["id"]),
+                (current, final_status_notes, row["id"]),
             )
+            timeline = _timeline(conn, row["id"])
 
+            if current == status_member.value:
+                message = f"Status set to {current}, on {day}."
+            else:
+                message = (
+                    f"Recorded {status_member.value} on {day}. The status stays "
+                    f"{current}, because a later event says so."
+                )
             return SetStatusResult(
                 success=True,
                 id=row["id"],
                 url=row["url"],
-                status=status_member.value,
+                status=current,
                 previous_status=previous_status,
+                recorded_status=status_member.value,
+                occurred_at=day,
                 status_notes=final_status_notes,
-                message=f"Status set to {status_member.value}.",
+                timeline=timeline,
+                message=message,
             )
     except ValueError as exc:
         return SetStatusResult(success=False, error="corrupt", message=str(exc))
@@ -906,7 +1252,7 @@ def get_job(
                 # selecting ids and then re-fetching the winner by id was a
                 # second round trip for a row we had in hand.
                 matches = conn.execute(
-                    "SELECT * FROM jobs WHERE custom_title = ?", (custom_title,)
+                    f"{_JOB_SELECT} WHERE custom_title = ?", (custom_title,)
                 ).fetchall()
                 if len(matches) > 1:
                     matching_ids = [m["id"] for m in matches]
@@ -952,6 +1298,7 @@ def get_job(
                 "FROM resume_versions WHERE job_id = ? ORDER BY created_at DESC",
                 (job.id,),
             ).fetchall()
+            timeline = _timeline(conn, job.id)
     except (ValueError, sqlite3.Error) as exc:
         return GetJobResult(success=False, error="corrupt", message=str(exc))
 
@@ -972,4 +1319,5 @@ def get_job(
         description=description,
         has_description=has_description,
         resume_versions=resume_versions,
+        timeline=timeline,
     )
