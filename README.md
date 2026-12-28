@@ -428,8 +428,19 @@ the existing value in place, so a bare re-save never wipes your score/notes); ot
 new record. **Never matches by title** — editing a title for clarity never silently creates or
 merges a duplicate.
 
-Setting a `url` that another job already has returns `error="duplicate_url"`; neither record
-changes. Saving without a `url` returns a `message` reminding you the `custom_title` is now the
+**One record per posting, whatever the link.** URLs are matched by a normalized key: tracking
+parameters (`utm_*`, `gh_src`, `lever-source`, `trk`, ...), `http`/`https`, `www.`, a trailing
+slash or `#fragment`, and LinkedIn's several URL forms for one job id don't make a second
+record. Saving a link that points at an already-saved posting updates that job and keeps the
+link you saved first. Moving a `url` onto a job when another job already has that posting
+returns `error="duplicate_url"`; neither record changes.
+
+**Values are checked.** `score` must be a whole number from 0 to 100, and `recommendation`
+one of `APPLY`, `CONSIDER` or `SKIP` (any case); anything else is `error="invalid_input"`.
+
+**Possible duplicates are flagged, never merged.** A new job whose company and title match a
+saved one, ignoring case, punctuation and suffixes like "Inc." or "GmbH", comes back with
+`possible_duplicate_id` and a message, so Claude asks whether it's the same job. Saving without a `url` returns a `message` reminding you the `custom_title` is now the
 only handle to this record — worth surfacing to the user, since they'll need to recall it.
 
 ### `get_job(id: str | None = None, url: str | None = None, custom_title: str | None = None, include_description: bool = False) -> GetJobResult`

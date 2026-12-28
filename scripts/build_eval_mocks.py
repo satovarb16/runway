@@ -51,7 +51,10 @@ Rules the real server follows:
 - The general resume is the newest version saved with no job_id, unless one is pinned.
 - save_resume_version: the first version must have parent_id null; later ones must name an
   existing parent_id. A job_id must name a saved job ("job_not_found" otherwise).
-- save_job_analysis needs url or custom_title for a new job. Same url -> updates that job.
+- save_job_analysis needs url or custom_title for a new job. Same posting url (ignoring
+  tracking parameters, www., trailing slash) -> updates that job. score must be 0-100 and
+  recommendation APPLY/CONSIDER/SKIP, else error "invalid_input". A new job whose company
+  and title match a saved one returns possible_duplicate_id and a message.
 - set_application_status records a dated event: occurred_at (YYYY-MM-DD, default today;
   more than a day in the future -> error "invalid_date"). The job's status becomes the
   latest event by date; the job's initial "saved" event never outranks a real one. With

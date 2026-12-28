@@ -54,6 +54,8 @@ from typing import Callable, Iterator
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from tools._urls import url_key
+
 # ---------------------------------------------------------------------------
 # Module-level constants
 # ---------------------------------------------------------------------------
@@ -220,6 +222,27 @@ _STATUS_EVENTS_INDEX = (
     "ON status_events(job_id, occurred_at)"
 )
 
+_URL_KEY_INDEX = "CREATE INDEX IF NOT EXISTS idx_jobs_url_key ON jobs(url_key)"
+
+
+def _add_url_key_column(conn: sqlite3.Connection) -> None:
+    """Add jobs.url_key (the matching key for a posting's URL; see _urls.py)."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info('jobs')")}
+    if "url_key" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN url_key TEXT")
+    _fill_url_keys(conn)
+
+
+def _fill_url_keys(conn: sqlite3.Connection) -> None:
+    rows = conn.execute(
+        "SELECT id, url FROM jobs WHERE url IS NOT NULL AND url_key IS NULL"
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            "UPDATE jobs SET url_key = ? WHERE id = ?", (url_key(row["url"]), row["id"])
+        )
+
+
 _STATUS_LINE = re.compile(r"^\[(\d{4}-\d{2}-\d{2})\] ([a-z_]+) — (.*)$")
 _STATUSES = frozenset(
     (
@@ -310,7 +333,13 @@ _UPGRADES: dict[int, tuple[_UpgradeStep, ...]] = {
         _RESUME_NO_UPDATE_TRIGGER,
         _SETTINGS_TABLE,
     ),
-    7: (_STATUS_EVENTS_TABLE, _STATUS_EVENTS_INDEX, _backfill_status_events),
+    7: (
+        _STATUS_EVENTS_TABLE,
+        _STATUS_EVENTS_INDEX,
+        _backfill_status_events,
+        _add_url_key_column,
+        _URL_KEY_INDEX,
+    ),
 }
 
 _SCHEMA_STATEMENTS: list[str] = [
@@ -327,7 +356,8 @@ _SCHEMA_STATEMENTS: list[str] = [
         recommendation TEXT,
         notes          TEXT,
         status_notes   TEXT,
-        analyzed_at    TEXT NOT NULL
+        analyzed_at    TEXT NOT NULL,
+        url_key        TEXT
     )
     """,
     """
@@ -359,6 +389,7 @@ _SCHEMA_STATEMENTS: list[str] = [
     _SETTINGS_TABLE,
     _STATUS_EVENTS_TABLE,
     _STATUS_EVENTS_INDEX,
+    _URL_KEY_INDEX,
     "CREATE INDEX idx_jobs_status_score ON jobs(status, score DESC)",
     "CREATE INDEX idx_jobs_analyzed_at ON jobs(analyzed_at DESC)",
     "CREATE INDEX idx_resume_versions_job_id ON resume_versions(job_id)",
@@ -810,6 +841,7 @@ def _ensure_schema(conn: sqlite3.Connection, db_path: Path) -> None:
             return
         _migrate_legacy_stores(conn, db_path)
         _backfill_status_events(conn)
+        _fill_url_keys(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

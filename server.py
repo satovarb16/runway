@@ -84,7 +84,8 @@ _TOOLS = [
         "Save or update a job: title, company, country, score (0-100), recommendation "
         "(APPLY, CONSIDER or SKIP), notes (the analysis), and jd_text (the full posting). "
         "A new job needs a url or a custom_title. Pass `id` to update a saved job; with "
-        "no id, a matching url updates that job. Omitted fields keep their saved value. "
+        "no id, a url for an already-saved posting (even with tracking parameters or "
+        "another LinkedIn form) updates that job. Omitted fields keep their saved value. "
         "possible_duplicate_id in the result means a similar job may already be saved: "
         "ask the user.",
     ),

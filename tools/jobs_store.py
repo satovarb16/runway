@@ -18,6 +18,7 @@ get_job and list_jobs's `company` filter are PR3a's, not this module's.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import uuid
 from contextlib import nullcontext
@@ -27,6 +28,7 @@ from enum import Enum
 from pydantic import BaseModel, ConfigDict, ValidationError, model_serializer
 
 from tools._db import connect, _normalize_timestamp
+from tools._urls import url_key
 from tools.resumes import ResumeVersionSummary
 
 # ---------------------------------------------------------------------------
@@ -207,6 +209,44 @@ _JOB_SELECT = (
 
 
 _DEFAULT_LIST_LIMIT = 50
+_RECOMMENDATIONS = ("APPLY", "CONSIDER", "SKIP")
+
+# "Datadog, Inc." and "datadog" are one company for the duplicate warning.
+_LEGAL_SUFFIXES = frozenset(
+    "inc incorporated llc ltd limited gmbh corp corporation co company plc ag sa sas "
+    "bv nv srl spa oy ab as pty".split()
+)
+_WORDS_RE = re.compile(r"[^\w]+")
+
+
+def _name_key(text: str) -> str:
+    words = [w for w in _WORDS_RE.split(text.lower()) if w]
+    while words and words[-1] in _LEGAL_SUFFIXES:
+        words.pop()
+    return " ".join(words)
+
+
+def _similar_job(
+    conn: sqlite3.Connection, company: str, title: str, exclude_id: str
+) -> str | None:
+    """Another job with the same company and title, after normalizing both.
+
+    A warning only: two genuinely different roles can share a title, so
+    nothing is ever merged automatically.
+    """
+    company_key, title_key = _name_key(company), _name_key(title)
+    for row in conn.execute(
+        "SELECT id, company, title FROM jobs WHERE id != ? ORDER BY analyzed_at",
+        (exclude_id,),
+    ):
+        if (
+            _name_key(row["company"]) == company_key
+            and _name_key(row["title"]) == title_key
+        ):
+            return row["id"]
+    return None
+
+
 # Left out of compact list_jobs rows. last_activity_at stands in for the save
 # timestamp, and get_job has everything.
 _FULL_ONLY = ("notes", "status_notes", "country", "analyzed_at")
@@ -218,6 +258,7 @@ def _today() -> date:
 
 def _row_to_stored_job(row: sqlite3.Row) -> StoredJob:
     data = dict(row)
+    data.pop("url_key", None)  # a matching key, not part of the record
     last = data.get("last_activity_at")
     if last:
         data["days_since_activity"] = max(
@@ -318,7 +359,18 @@ def _find_job_by_id(conn: sqlite3.Connection, id: str) -> sqlite3.Row | None:
 
 
 def _find_job_by_url(conn: sqlite3.Connection, url: str) -> sqlite3.Row | None:
-    return conn.execute(f"{_JOB_SELECT} WHERE url = ?", (url,)).fetchone()
+    """Exact URL first; then the same posting under another link (see _urls.py).
+
+    Exact first, so two jobs that share a key from before 0.6.0 (when
+    nothing matched them) are still told apart by the URL as stored.
+    """
+    row = conn.execute(f"{_JOB_SELECT} WHERE url = ?", (url,)).fetchone()
+    if row is None and url_key(url):
+        row = conn.execute(
+            f"{_JOB_SELECT} WHERE url_key = ? ORDER BY analyzed_at LIMIT 1",
+            (url_key(url),),
+        ).fetchone()
+    return row
 
 
 def _escape_like(value: str) -> str:
@@ -358,7 +410,7 @@ def _find_job_id_by_url(url: str, conn: sqlite3.Connection | None = None) -> str
                     caller can distinguish "corrupt" from "no match").
     """
     with nullcontext(conn) if conn is not None else connect() as c:
-        row = c.execute("SELECT id FROM jobs WHERE url = ?", (url,)).fetchone()
+        row = _find_job_by_url(c, url)
     return row["id"] if row is not None else None
 
 
@@ -455,6 +507,29 @@ def save_job_analysis(
         SaveJobResult with success=True, id, url, custom_title, updated flag
         on success; success=False with error/message on failure.
     """
+    # Value checks first: a score of 250 or a recommendation of "DEFINITELY"
+    # used to be stored as given (docs/REVIEW-2026-12.md).
+    if score is not None and not (
+        isinstance(score, int) and not isinstance(score, bool) and 0 <= score <= 100
+    ):
+        return SaveJobResult(
+            success=False,
+            error="invalid_input",
+            message=f"score must be a whole number from 0 to 100, got {score!r}.",
+        )
+    if recommendation is not None:
+        normalized = recommendation.strip().upper()
+        if normalized not in _RECOMMENDATIONS:
+            return SaveJobResult(
+                success=False,
+                error="invalid_input",
+                message=(
+                    f"recommendation must be one of {', '.join(_RECOMMENDATIONS)}, "
+                    f"got {recommendation!r}."
+                ),
+            )
+        recommendation = normalized
+
     try:
         with connect(write=True) as conn:
             if id is not None:
@@ -479,6 +554,29 @@ def save_job_analysis(
             final_url = (
                 url if url is not None else (existing["url"] if existing else None)
             )
+            if (
+                existing is not None
+                and url is not None
+                and existing["url"]
+                and url_key(url) == url_key(existing["url"])
+            ):
+                # The same posting under another link (tracking parameters,
+                # www., a trailing slash): keep the link already saved.
+                final_url = existing["url"]
+            if url is not None and final_url == url:
+                clash = conn.execute(
+                    "SELECT id, url FROM jobs WHERE url_key = ? AND id != ?",
+                    (url_key(url), target_id),
+                ).fetchone()
+                if clash is not None:
+                    return SaveJobResult(
+                        success=False,
+                        error="duplicate_url",
+                        message=(
+                            f"Job {clash['id']} already has this posting "
+                            f"({clash['url']!r})."
+                        ),
+                    )
             final_custom_title = (
                 custom_title
                 if custom_title is not None
@@ -540,8 +638,8 @@ def save_job_analysis(
                 if updated:
                     conn.execute(
                         "UPDATE jobs SET url=?, custom_title=?, title=?, company=?, "
-                        "country=?, score=?, recommendation=?, notes=?, analyzed_at=? "
-                        "WHERE id=?",
+                        "country=?, score=?, recommendation=?, notes=?, analyzed_at=?, "
+                        "url_key=? WHERE id=?",
                         (
                             final_url,
                             final_custom_title,
@@ -552,14 +650,15 @@ def save_job_analysis(
                             final_recommendation,
                             final_notes,
                             analyzed_at,
+                            url_key(final_url),
                             target_id,
                         ),
                     )
                 else:
                     conn.execute(
                         "INSERT INTO jobs (id, url, custom_title, title, company, "
-                        "country, status, score, recommendation, notes, analyzed_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "country, status, score, recommendation, notes, analyzed_at, "
+                        "url_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             target_id,
                             final_url,
@@ -572,6 +671,7 @@ def save_job_analysis(
                             final_recommendation,
                             final_notes,
                             analyzed_at,
+                            url_key(final_url),
                         ),
                     )
             except sqlite3.IntegrityError as exc:
@@ -603,15 +703,16 @@ def save_job_analysis(
             # one branch rather than recomputing the same condition twice.
             possible_duplicate_id = None
             message = None
+            if not updated:
+                possible_duplicate_id = _similar_job(conn, company, title, target_id)
+                if possible_duplicate_id:
+                    message = (
+                        f"A job with the same company and title is already saved "
+                        f"(id {possible_duplicate_id}). Ask the user whether this is "
+                        f"the same job; if so, keep that one and delete this new record."
+                    )
             if not updated and final_url is None:
-                dup = conn.execute(
-                    "SELECT id FROM jobs WHERE company = ? AND title = ? AND id != ?",
-                    (company, title, target_id),
-                ).fetchone()
-                if dup is not None:
-                    possible_duplicate_id = dup["id"]
-
-                message = (
+                message = (message + " " if message else "") + (
                     f"Saved with custom_title={final_custom_title!r} and "
                     f"id={target_id!r} — no url was given. Keep the id: pass "
                     f"it back as `id` to set_application_status or a future "
@@ -746,7 +847,7 @@ def list_jobs(
         wanted = []
         for value in requested:
             try:
-                wanted.append(ApplicationStatus(value).value)
+                wanted.append(ApplicationStatus(str(value).strip().lower()).value)
             except ValueError:
                 return ListJobsResult(
                     success=False,
@@ -906,7 +1007,7 @@ def set_application_status(
         error/message on a store failure.
     """
     try:
-        status_member = ApplicationStatus(status)
+        status_member = ApplicationStatus(status.strip().lower())
     except ValueError:
         return SetStatusResult(
             success=False,
