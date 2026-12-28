@@ -424,14 +424,31 @@ Because `custom_title` isn't unique, matching more than one job returns `error="
 naming every matching id, rather than silently picking one. Unknown id/url/custom_title →
 `error="not_found"`.
 
-### `list_jobs(since: str | None = None, status: str | list[str] | None = None, min_score: int | None = None, company: str | None = None, limit: int | None = None, sort_by: str = "analyzed_at") -> ListJobsResult`
+### `list_jobs(since=None, status=None, min_score=None, company=None, limit=50, sort_by="analyzed_at", title=None, query=None, applied_since=None, applied_before=None, active_since=None, stale_for_days=None, offset=0, fields="compact") -> ListJobsResult`
 
-Lists stored jobs, filtered → sorted → limited. `company` is a case-insensitive substring
-match — this is the headline query, "did I apply to Acme?" `status` takes **one status or a
-list of statuses**, so "what have I applied to" (`applied`, `interviewing`, `offer`, and
-whatever else you consider active) is a single call. `sort_by` is `"analyzed_at"` (default,
-newest first) or `"score"` (descending, unscored jobs last). Job records never include the full
-pasted description (`jd_text`) — only `get_job(include_description=True)` returns it.
+Lists stored jobs, filtered → sorted → paged. Built to stay small however many jobs you
+save: 50 compact rows a page (id, url or custom_title, title, company, status, score,
+recommendation, `applied_at`, `last_activity_at`, `days_since_activity`), with `total` and
+`has_more` so Claude knows when to ask for the next page with `offset`. `fields="full"` adds
+the analysis notes, the timeline text, country and the save time; `get_job` has everything for
+one job. A default page of 50 stays under about 5k tokens (a test checks it at 300 jobs).
+
+Filters, all combinable:
+
+| Filter | Matches |
+|---|---|
+| `company`, `title` | case-insensitive substring; "did I apply to Acme?" |
+| `query` | one search across title, company, `custom_title` and the analysis notes |
+| `status` | one status or a list, so "what's in progress" is one call |
+| `min_score` | score at least this |
+| `since` | saved on or after this date |
+| `applied_since`, `applied_before` | applied in a date range (by `applied_at`) |
+| `active_since` | any status event on or after this date |
+| `stale_for_days` | still `applied` or `interviewing`, and no event for N days |
+
+`sort_by` is `"analyzed_at"` (default, newest saved first), `"score"` (best first, unscored
+last) or `"last_activity_at"` (most recent event first). Job records never include the full
+pasted description (`jd_text`); only `get_job(include_description=True)` returns it.
 
 ### `set_application_status(status: str, id: str | None = None, url: str | None = None, notes: str | None = None, occurred_at: str | None = None) -> SetStatusResult`
 

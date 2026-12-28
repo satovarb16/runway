@@ -8,8 +8,8 @@ description: Review the user's job search in Runway and say what needs attention
 ## Steps
 
 1. Call `runway_status`. Note `settings.follow_up_after_days` (call it N) and today's date.
-2. Call `list_jobs(status=["applied","interviewing","offer"])`.
-3. Each job carries `days_since_activity` (days since its latest dated event) and `applied_at`. Use those; don't count days yourself.
+2. Call `list_jobs(status=["applied","interviewing","offer"])`. If `has_more` is true, fetch the next page with `offset`.
+3. Each job carries `days_since_activity` (days since its latest dated event) and `applied_at`. Use those; don't count days yourself. (`list_jobs(stale_for_days=N)` returns only the quiet ones, if that's all you need.)
 4. Show three groups, oldest first in each:
    - **Follow up now:** more than N days quiet.
    - **Waiting:** N days or fewer.

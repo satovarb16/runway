@@ -148,7 +148,7 @@ def test_upgrade_backfills_kind_for_linked_tailored_versions(db_040):
 def test_upgrade_keeps_every_row_and_the_timeline(db_040):
     from tools.jobs_store import list_jobs
 
-    jobs = list_jobs().jobs
+    jobs = list_jobs(fields="full").jobs
     assert [j.company for j in jobs] == ["Keep Co"]
     assert jobs[0].notes == "analysis"
     assert "applied" in jobs[0].status_notes

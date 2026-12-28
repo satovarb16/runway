@@ -99,11 +99,14 @@ _TOOLS = [
         list_jobs,
         "List jobs",
         _READ,
-        "Saved jobs, newest first. Filters: company (case-insensitive substring), status "
-        "(one value or a list), min_score, since (ISO date, on the date the job was "
-        "saved), limit. sort_by='score' for best matches first. Each job carries "
-        "applied_at, last_activity_at and days_since_activity. Statuses: not_applied, "
-        "applied, interviewing, offer, rejected, withdrawn, ghosted.",
+        "Saved jobs, 50 a page (limit, offset; total and has_more tell you if there are "
+        "more). Compact rows; fields='full' adds notes and timelines, or use get_job. "
+        "Filters: company, title, query (searches title, company, custom_title, notes), "
+        "status (one or a list), min_score, since (date saved), applied_since / "
+        "applied_before (YYYY-MM-DD, by applied_at), active_since, stale_for_days "
+        "(applied or interviewing with no event for N days). sort_by: analyzed_at "
+        "(newest saved), score, last_activity_at. Statuses: not_applied, applied, "
+        "interviewing, offer, rejected, withdrawn, ghosted.",
     ),
     (
         set_application_status,

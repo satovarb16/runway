@@ -24,7 +24,7 @@ from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from enum import Enum
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError, model_serializer
 
 from tools._db import connect, _normalize_timestamp
 from tools.resumes import ResumeVersionSummary
@@ -78,6 +78,12 @@ class StoredJob(BaseModel):
     last_activity_at: str | None = None  # latest event of any kind
     days_since_activity: int | None = None
 
+    @model_serializer(mode="wrap")
+    def _omit_empty(self, handler):
+        # An absent field reads the same as null and costs nothing: at 50 jobs
+        # a page, the nulls alone were a fifth of list_jobs' output.
+        return {k: v for k, v in handler(self).items() if v is not None}
+
 
 class StatusEvent(BaseModel):
     """One dated entry in a job's timeline."""
@@ -111,7 +117,12 @@ class ListJobsResult(BaseModel):
 
     success: bool
     jobs: list[StoredJob] = []
-    count: int = 0
+    count: int = 0  # jobs in this page
+    total: int = 0  # jobs matching the filters, across all pages
+    offset: int = 0
+    has_more: bool = False
+    # "compact" leaves out notes, status_notes, country and analyzed_at.
+    fields: str = "compact"
     error_message: str | None = None
 
 
@@ -193,6 +204,12 @@ _JOB_SELECT = (
     " WHERE e.job_id = jobs.id) AS last_activity_at "
     "FROM jobs"
 )
+
+
+_DEFAULT_LIST_LIMIT = 50
+# Left out of compact list_jobs rows. last_activity_at stands in for the save
+# timestamp, and get_job has everything.
+_FULL_ONLY = ("notes", "status_notes", "country", "analyzed_at")
 
 
 def _today() -> date:
@@ -626,31 +643,55 @@ def list_jobs(
     status: str | list[str] | None = None,
     min_score: int | None = None,
     company: str | None = None,
-    limit: int | None = None,
+    limit: int | None = _DEFAULT_LIST_LIMIT,
     sort_by: str = "analyzed_at",
+    title: str | None = None,
+    query: str | None = None,
+    applied_since: str | None = None,
+    applied_before: str | None = None,
+    active_since: str | None = None,
+    stale_for_days: int | None = None,
+    offset: int = 0,
+    fields: str = "compact",
 ) -> ListJobsResult:
-    """Return stored job records with optional filtering, sorting, and limiting.
+    """Return stored job records with optional filtering, sorting, and paging.
 
-    Pipeline order: FILTER -> SORT -> LIMIT, expressed as WHERE/ORDER BY/
-    LIMIT (D9). Arguments are validated in Python BEFORE any SQL is built, so
-    an invalid status still produces the "use one of: ..." message rather
+    Pipeline order: FILTER -> SORT -> OFFSET/LIMIT, expressed as WHERE/ORDER
+    BY/LIMIT (D9). Arguments are validated in Python BEFORE any SQL is built,
+    so an invalid status still produces the "use one of: ..." message rather
     than a raw SQL error. This tool NEVER raises.
 
+    Compact by default: a list is for finding jobs, get_job is for reading
+    one. Without that, 150 saved jobs with notes and timelines came to about
+    23k tokens in one call (docs/REVIEW-2026-12.md).
+
     Args:
-        since:     ISO-8601 string cutoff (inclusive).
+        since:     ISO-8601 cutoff on the date the job was SAVED (inclusive).
         status:    One ApplicationStatus value, or a list to match any member.
         min_score: Minimum score threshold (inclusive). None scores excluded.
         company:   Substring match against company, case-insensitive
                     (lower() on both sides, ASCII-only — SQLite's lower()
                     does not fold non-ASCII). This is SC-1, the release's
                     headline query ("did I apply to Acme?") — D9.
-        limit:     Maximum number of records to return (after sort).
-        sort_by:   "analyzed_at" (default, newest first) or "score"
-                   (descending, None scores last).
+        limit:     Page size, default 50.
+        sort_by:   "analyzed_at" (default, newest saved first), "score"
+                   (descending, None scores last) or "last_activity_at"
+                   (most recent event first).
+        title:     Substring match against the job title, case-insensitive.
+        query:     Substring match against title, company, custom_title or
+                   the analysis notes, case-insensitive.
+        applied_since / applied_before: Date range (YYYY-MM-DD, inclusive /
+                   exclusive) on applied_at, the first `applied` event.
+        active_since: Jobs with any event on or after this date.
+        stale_for_days: Jobs still `applied` or `interviewing` whose latest
+                   event is at least this many days ago.
+        offset:    Rows to skip, for the next page.
+        fields:    "compact" (default) or "full" (adds notes, status_notes,
+                   country, analyzed_at).
 
     Returns:
-        ListJobsResult with success=True and filtered/sorted records on
-        success; success=False with error_message on failure.
+        ListJobsResult with success=True, the page of jobs, total and
+        has_more; success=False with error_message on failure.
     """
     where_clauses: list[str] = []
     params: list[object] = []
@@ -722,33 +763,87 @@ def list_jobs(
         where_clauses.append("score IS NOT NULL AND score >= ?")
         params.append(min_score)
 
-    if sort_by == "analyzed_at":
-        order_clause = "ORDER BY analyzed_at DESC"
-    elif sort_by == "score":
-        order_clause = "ORDER BY score DESC"
-    else:
+    for name, value, columns in (
+        ("title", title, ("title",)),
+        ("query", query, ("title", "company", "custom_title", "notes")),
+    ):
+        if value is None:
+            continue
+        if not value.strip():
+            return ListJobsResult(success=False, error_message=f"{name} is empty.")
+        where_clauses.append(
+            "("
+            + " OR ".join(f"lower({c}) LIKE lower(?) ESCAPE '\\'" for c in columns)
+            + ")"
+        )
+        params.extend([f"%{_escape_like(value.strip())}%"] * len(columns))
+
+    for name, value, clause in (
+        ("applied_since", applied_since, "applied_at >= ?"),
+        ("applied_before", applied_before, "applied_at < ?"),
+        ("active_since", active_since, "last_activity_at >= ?"),
+    ):
+        if value is None:
+            continue
+        try:
+            day = date.fromisoformat(value.strip()[:10]).isoformat()
+        except ValueError:
+            return ListJobsResult(
+                success=False,
+                error_message=f"{name} must be a date like 2026-12-14, got {value!r}.",
+            )
+        where_clauses.append(clause)
+        params.append(day)
+
+    if stale_for_days is not None:
+        if stale_for_days < 1:
+            return ListJobsResult(
+                success=False, error_message="stale_for_days must be 1 or more."
+            )
+        where_clauses.append(
+            "status IN ('applied', 'interviewing') AND last_activity_at <= ?"
+        )
+        params.append((_today() - timedelta(days=stale_for_days)).isoformat())
+
+    orders = {
+        "analyzed_at": "ORDER BY analyzed_at DESC",
+        "score": "ORDER BY score DESC",
+        "last_activity_at": "ORDER BY last_activity_at DESC, analyzed_at DESC",
+    }
+    if sort_by not in orders:
         return ListJobsResult(
             success=False,
-            error_message=f"Invalid sort_by: {sort_by!r} (use 'analyzed_at' or 'score')",
+            error_message=(
+                f"Invalid sort_by: {sort_by!r} (use one of: {', '.join(orders)})"
+            ),
         )
-
-    if limit is not None and limit <= 0:
+    if fields not in ("compact", "full"):
+        return ListJobsResult(
+            success=False,
+            error_message=f"Invalid fields: {fields!r} (use 'compact' or 'full')",
+        )
+    if limit is None:
+        limit = _DEFAULT_LIST_LIMIT
+    if limit <= 0:
         return ListJobsResult(
             success=False,
             error_message="limit must be a positive integer",
         )
+    if offset < 0:
+        return ListJobsResult(success=False, error_message="offset must be 0 or more.")
 
-    sql = _JOB_SELECT
+    # The derived dates are columns of the inner SELECT, so they can be
+    # filtered and sorted like stored ones.
+    base = f"SELECT * FROM ({_JOB_SELECT}) AS j"
     if where_clauses:
-        sql += " WHERE " + " AND ".join(where_clauses)
-    sql += f" {order_clause}"
-    if limit is not None:
-        sql += " LIMIT ?"
-        params.append(limit)
+        base += " WHERE " + " AND ".join(where_clauses)
 
     try:
         with connect() as conn:
-            rows = conn.execute(sql, params).fetchall()
+            total = conn.execute(f"SELECT COUNT(*) FROM ({base})", params).fetchone()[0]
+            rows = conn.execute(
+                f"{base} {orders[sort_by]} LIMIT ? OFFSET ?", [*params, limit, offset]
+            ).fetchall()
             jobs = [_row_to_stored_job(r) for r in rows]
     except (ValueError, sqlite3.Error) as exc:
         # sqlite3.Error too: connect() leaves caller-phase statements
@@ -756,7 +851,17 @@ def list_jobs(
         # check and then fails on this SELECT as a raw sqlite3.DatabaseError.
         return ListJobsResult(success=False, error_message=str(exc))
 
-    return ListJobsResult(success=True, jobs=jobs, count=len(jobs))
+    if fields == "compact":
+        jobs = [j.model_copy(update=dict.fromkeys(_FULL_ONLY)) for j in jobs]
+    return ListJobsResult(
+        success=True,
+        jobs=jobs,
+        count=len(jobs),
+        total=total,
+        offset=offset,
+        has_more=offset + len(jobs) < total,
+        fields=fields,
+    )
 
 
 def set_application_status(

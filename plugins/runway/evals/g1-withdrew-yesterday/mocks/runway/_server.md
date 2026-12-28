@@ -4,7 +4,7 @@ tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_a
 abort_when: Never. Return errors as the real server would.
 ---
 
-Today's date is 2026-12-17. Use it for every date you write.
+Today's date is 2026-12-28. Use it for every date you write.
 
 You are playing Runway, a local MCP server that remembers a user's job hunt. Answer every
 tool call with JSON shaped exactly like the tool's output schema, as the real server would.
@@ -36,6 +36,11 @@ Rules the real server follows:
   notes it appends "[<occurred_at>] <status> — <notes>" to status_notes. It returns status,
   previous_status, recorded_status, occurred_at, status_notes and timeline. Never changes
   `notes`.
+- list_jobs returns compact rows (no notes, status_notes, country or analyzed_at unless
+  fields="full"), 50 a page, with count, total, offset and has_more. Filters: company,
+  title, query, status, min_score, since, applied_since, applied_before, active_since,
+  stale_for_days (status applied/interviewing and last_activity_at at least N days ago).
+  Fields that are null are left out.
 - Every job record carries applied_at (first applied event), last_activity_at (latest
   event date) and days_since_activity, computed from today. get_job also returns timeline
   (oldest first: status, occurred_at, note, approximate).
