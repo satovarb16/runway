@@ -69,7 +69,7 @@ Create a `.mcp.json` file in the directory where you run Claude Code:
   "mcpServers": {
     "runway": {
       "command": "uvx",
-      "args": ["--from", "runway-mcp==0.5.0", "runway-mcp"]
+      "args": ["--from", "runway-mcp==0.6.0", "runway-mcp"]
     }
   }
 }

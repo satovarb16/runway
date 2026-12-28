@@ -20,15 +20,15 @@ This is the product's contract. Each phase moves rows from ❌ to ✅, and each 
 | # | The user asks | Today | Phase |
 |---|---|---|---|
 | Q1 | "Did I apply to Datadog? With which resume?" | ✅ | (protect it) |
-| Q2 | "How do I get started? What can you do?" | ⚠️ only learned by hitting errors | 1 |
-| Q3 | "I applied **yesterday**." (recorded with the right date) | ❌ stamped today | 2 |
-| Q4 | "What should I follow up on?" / "What's gone quiet for 2+ weeks?" | ❌ Claude parses free text | 2 |
-| Q5 | "What did I apply to this month?" | ❌ filters on analyzed date | 2 |
-| Q6 | "Add Canada to where I can work." / "Where am I authorized?" | ❌ failed in S3/S4 | 2 |
-| Q7 | "What am I waiting on?" with 200+ jobs | ❌ ~23k tokens at 151 jobs | 3 |
-| Q8 | "Which **staff** roles did I apply to?" | ❌ no title search | 3 |
-| Q9 | "How's my search going?" (numbers, plus a simple dashboard) | ❌ | 3 |
-| Q10 | "Did I already save this job?" (LinkedIn vs. careers page) | ❌ two records | 3 |
+| Q2 | "How do I get started? What can you do?" | ✅ 0.5.0 (`/runway:start`) | 1 |
+| Q3 | "I applied **yesterday**." (recorded with the right date) | ✅ 0.6.0 (`occurred_at`) | 2 |
+| Q4 | "What should I follow up on?" / "What's gone quiet for 2+ weeks?" | ✅ 0.6.0 (`stale_for_days`, `days_since_activity`) | 2 |
+| Q5 | "What did I apply to this month?" | ✅ 0.6.0 (`applied_since`) | 2 |
+| Q6 | "Add Canada to where I can work." / "Where am I authorized?" | ✅ 0.6.0 (`mode="add"`, `get_work_authorization`) | 2 |
+| Q7 | "What am I waiting on?" with 200+ jobs | ✅ 0.6.0 (~4.4k tokens a page, tested at 300) | 3 |
+| Q8 | "Which **staff** roles did I apply to?" | ✅ 0.6.0 (`title`, `query`) | 3 |
+| Q9 | "How's my search going?" (numbers, plus a simple dashboard) | ✅ 0.6.0 (`job_stats`, `show_dashboard`) | 3 |
+| Q10 | "Did I already save this job?" (LinkedIn vs. careers page) | ✅ 0.6.0 (URL keys, duplicate hint) | 3 |
 | Q11 | "Which skill keeps costing me jobs? What should I learn?" | ❌ lives in free-text notes | 4 |
 | Q12 | "Show me the file I actually sent Lumen." | ❌ only Claude's draft text | 5 |
 | Q13 | "Give me all of it as a spreadsheet." / "I'm switching laptops." | ❌ | 5 |

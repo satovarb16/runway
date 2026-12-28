@@ -37,7 +37,9 @@ Rules the real server follows:
 - save_resume_version: the first version must have parent_id null; later ones must name an
   existing parent_id. A job_id must name a saved job ("job_not_found" otherwise).
 - save_job_analysis needs url or custom_title for a new job. Same posting url (ignoring
-  tracking parameters, www., trailing slash) -> updates that job. score must be 0-100 and
+  tracking parameters, www., trailing slash; LinkedIn /jobs/view/<id>, a long
+  /jobs/view/title-<id> and /jobs/search/?currentJobId=<id> are the same job) -> updates
+  that job; get_job and set_application_status find it by any of those links too. score must be 0-100 and
   recommendation APPLY/CONSIDER/SKIP, else error "invalid_input". A new job whose company
   and title match a saved one returns possible_duplicate_id and a message.
 - set_application_status records a dated event: occurred_at (YYYY-MM-DD, default today;

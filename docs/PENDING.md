@@ -35,6 +35,22 @@ own on 2026-12-17: all six version sites say 0.5.0, 332 tests pass, lint passes,
   job links, opt-in tailoring, and that 0.4.1's fixes (the general resume surviving
   `delete_job`) ship here for the first time.
 
+## Release 0.6.0 (ready, after 0.5.0)
+
+0.6.0 is built on the same branch, on top of 0.5.0: dated status events, work authorization
+you can read and change, `list_jobs` at real size, `job_stats` and the dashboard (also inside
+Claude Desktop), and the Claude Desktop extension. Its release commit is the one titled
+"release: 0.6.0" on `claude/sharp-hypatia-co6sdn` (tests: 449; evals: the 8 cases it changes
+pass, see `plugins/runway/evals/README.md`).
+
+- [ ] **Decide the order.** Either publish 0.5.0 first (steps above) and then 0.6.0, or skip
+  straight to 0.6.0, which contains everything 0.5.0 does. Skipping is simpler; publishing
+  both gives 0.5.0 users a smaller step. Your call.
+- [ ] **Tag and publish** `v0.6.0` on the release commit, then wait for `publish` to go green.
+  This release also attaches `runway-0.6.0.mcpb` to the GitHub release (the
+  `desktop-extension` job); check it's there.
+- [ ] **Merge that commit into `master`** (`--ff-only`), only after PyPI has 0.6.0.
+
 ## Skipped on purpose
 
 - **0.4.1 was never published,** and doesn't need to be. 0.5.0 contains all of it.

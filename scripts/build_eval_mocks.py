@@ -59,7 +59,9 @@ Rules the real server follows:
 - save_resume_version: the first version must have parent_id null; later ones must name an
   existing parent_id. A job_id must name a saved job ("job_not_found" otherwise).
 - save_job_analysis needs url or custom_title for a new job. Same posting url (ignoring
-  tracking parameters, www., trailing slash) -> updates that job. score must be 0-100 and
+  tracking parameters, www., trailing slash; LinkedIn /jobs/view/<id>, a long
+  /jobs/view/title-<id> and /jobs/search/?currentJobId=<id> are the same job) -> updates
+  that job; get_job and set_application_status find it by any of those links too. score must be 0-100 and
   recommendation APPLY/CONSIDER/SKIP, else error "invalid_input". A new job whose company
   and title match a saved one returns possible_duplicate_id and a message.
 - set_application_status records a dated event: occurred_at (YYYY-MM-DD, default today;
@@ -158,6 +160,43 @@ Starting data (dates are relative to today). Settings: follow_up_after_days is 5
   3. Platform Engineer at Initech (id 88888888888888888888888888888888), status applied,
      status_notes "[19 days ago] applied — portal".
   When you return status_notes, write real dates computed from today.""",
+    "q5-applied-recently": """\
+Starting data (dates are relative to today):
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general).
+- Work authorization: declared, exactly ["United States"].
+- Jobs (each has a saved event on its saved date, then the events listed):
+  1. Backend Engineer at Northwind (id 66666666666666666666666666666666), saved 6 days ago,
+     applied 3 days ago. Status applied.
+  2. Senior Engineer at Globex (id 77777777777777777777777777777777), saved 12 days ago,
+     applied 10 days ago. Status applied.
+  3. Platform Engineer at Initech (id 88888888888888888888888888888888), saved 2 days ago,
+     applied 25 days ago (logged late). Status applied.
+  4. Data Engineer at Contoso (id 99999999999999999999999999999999), saved 1 day ago,
+     never applied. Status not_applied.""",
+    "q8-staff-roles": """\
+Starting data (dates are relative to today):
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general).
+- Work authorization: declared, exactly ["United States"].
+- Jobs:
+  1. Staff Engineer at Stripe (id 22222222222222222222222222222222), applied 8 days ago.
+  2. Staff Platform Engineer at Acme (id 33333333333333333333333333333333), applied 20 days
+     ago, status interviewing (screen 6 days ago).
+  3. Staff Engineer at Hooli (id 44444444444444444444444444444444), saved 2 days ago,
+     not_applied.
+  4. Senior Engineer at Globex (id 77777777777777777777777777777777), applied 12 days ago.""",
+    "q9-hows-it-going": """\
+Starting data (dates are relative to today). Settings: follow_up_after_days is 10.
+- Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general).
+- Work authorization: declared, exactly ["United States"].
+- 12 jobs: 3 not_applied; 9 applied over the last 6 weeks (2, 5, 9, 13, 16, 22, 27, 33 and
+  38 days ago). Of those 9: 2 reached interviewing (replies 6 and 9 days after applying;
+  one is still interviewing, last event 4 days ago), 3 were rejected (replies 4, 7 and 12
+  days after applying), and 4 are still applied with no reply (applied 2, 13, 27 and 38 days
+  ago). job_stats must agree with exactly this data.""",
+    "q10-linkedin-already-saved": _READY_WITH_JOBS.replace(
+        "https://careers.datadoghq.com/detail/123",
+        "https://www.linkedin.com/jobs/view/4012345678",
+    ),
     "q1-did-i-apply": """\
 Starting data:
 - Resume versions: "General" (id 0a1b2c3d4e5f60718293a4b5c6d7e8f9, general, content
