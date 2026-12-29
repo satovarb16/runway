@@ -51,29 +51,16 @@ changes pass (`plugins/runway/evals/README.md`).
   authorization you can read and change (and `region`), `list_jobs` at real size, one record
   per posting, `job_stats` and the dashboard (in the chat in Claude Desktop), and the `.mcpb`.
 
-## Release 0.6.1 (ready)
+## Release 0.7.0, which includes 0.6.1 (ready, PR #61)
 
-A bug-fix release. In 0.6.0 the default `list_jobs` call failed in every real Claude Code
-session ("Output validation error: 'analyzed_at' is a required property"); Claude recovered
-by re-asking for full rows, so nothing broke visibly, but every list cost far more than it
-should. Found by the new real-server evals. Also: `has_applied` on `list_jobs`, a leaner
-review skill, and a tailoring order that saves one version instead of a draft plus a fix.
+PR #61 now holds both: the 0.6.1 fix (compact `list_jobs` rows failed client schema
+validation in every real session) and 0.7.0 (skills as data, `skill_gaps`, comparable scores,
+the dashboard's missing-skills panel). 495 tests; real-server evals 19/19.
 
-Release it the same way as 0.6.0, from the head of `claude/sharp-hypatia-co6sdn` once the
-PR for it is open and green:
-
-- [ ] **Publish** on GitHub: Releases → Draft a new release → tag `v0.6.1` → Target: the
-  branch → Publish. Wait for `publish` and `desktop-extension` to go green.
-- [ ] **Merge the PR** into `master` only after PyPI has 0.6.1.
-
-## Release 0.7.0 (ready after 0.6.1 is merged)
-
-Skills as data: `skill_gaps`, each job's matched and missing skills, `scored_by` and
-`rubric_version` on every score with a full score history, the dashboard's missing-skills
-panel. 495 tests; real-server evals 19/19. Built on top of 0.6.1, so release 0.6.1 first.
-
-- [ ] After 0.6.1 is published and PR #61 merged: open the 0.7.0 PR, publish `v0.7.0`
-  from Releases with the branch as target, then merge.
+- [ ] **Publish** on GitHub: Releases → Draft a new release → tag `v0.7.0` → Target: the
+  branch → Publish. (To also publish 0.6.1 on its own, first tag `v0.6.1` with Target →
+  Recent commits → `d4c31a8`.) Wait for `publish` and `desktop-extension` to go green.
+- [ ] **Merge PR #61** into `master` only after PyPI has 0.7.0.
 
 ## Skipped on purpose
 
