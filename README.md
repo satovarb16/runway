@@ -42,6 +42,9 @@ it remember.
 | "Which staff roles did I apply to?" | A search across everything you've saved |
 | "What should I follow up on?" | What's gone quiet past your follow-up window, and what looks ghosted |
 | "How's my search going?" | The numbers, and a dashboard if you want it |
+| "What should I learn next?" | The skills your saved jobs most often found missing from your resume, and how often they were required |
+| "Why do I keep getting rejected?" | What was missing in the jobs that turned you down vs. the ones that interviewed you: a pattern to act on, never a verdict |
+| "I've got the Lumen interview tomorrow" | What that job asked for and where you fell short, from when you evaluated it |
 | "I got a Canadian work permit" / "Where can I work?" | Your countries, updated or read back |
 
 ## Install
@@ -103,7 +106,7 @@ Create a `.mcp.json` file in the directory where you run Claude Code:
   "mcpServers": {
     "runway": {
       "command": "uvx",
-      "args": ["--from", "runway-mcp==0.6.0", "runway-mcp"]
+      "args": ["--from", "runway-mcp==0.7.0", "runway-mcp"]
     }
   }
 }
@@ -182,6 +185,14 @@ screen Thursday", "they rejected me", "I got an offer", "I pulled out", "never h
 Runway records the status with the date it **happened**, which is often not the day you tell
 it, and keeps the whole timeline. Withdrawing and being rejected are part of your history and
 stay on record; deleting is only for jobs saved by mistake.
+
+**Learning from your history.** Every evaluation records which skills the job asked for that
+your resume shows, and which it doesn't. After a few dozen jobs, Runway can tell you which
+gap keeps coming up, whether it shows up more in rejections than in interviews, and whether
+it's a skill to learn or one you have but never put on your resume. It reports counts and
+how many jobs they come from; it never claims to know why a company said no. If your scores
+came from different versions of Claude or of Runway's scoring guide, it says so before
+comparing them.
 
 **Following up and seeing progress.** `/runway:review` (or "what should I follow up on?")
 sorts your open applications into *follow up now*, *waiting* and *possibly ghosted*, using

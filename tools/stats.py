@@ -25,6 +25,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from tools._db import connect, resolve_db_path
+from tools.skills import SkillCount, skill_gaps
 from tools.status import follow_up_after_days
 
 _STATUS_ORDER = (
@@ -95,6 +96,10 @@ class JobStats(BaseModel):
     follow_up_after_days: int = 10
     needs_attention: list[AttentionJob] = []  # up to 8, quietest first
     needs_attention_total: int = 0
+    # Top 5 skills most often missing from the resume (0.7.0), and how many
+    # jobs the count covers. Empty until some saved job has skill data.
+    top_missing_skills: list[SkillCount] = []
+    jobs_with_skills: int = 0
     error: str | None = None
     message: str | None = None
 
@@ -121,9 +126,14 @@ def job_stats() -> JobStats:
     """
     try:
         with connect() as conn:
-            return _compute(conn)
+            stats = _compute(conn)
     except (ValueError, sqlite3.Error) as exc:
         return JobStats(success=False, error="corrupt", message=str(exc))
+    gaps = skill_gaps(limit=5)
+    if gaps.success and gaps.groups:
+        stats.top_missing_skills = gaps.groups[0].skills
+        stats.jobs_with_skills = gaps.jobs_with_skills
+    return stats
 
 
 def _compute(conn: sqlite3.Connection) -> JobStats:
@@ -265,7 +275,10 @@ def dashboard_data(stats: JobStats) -> dict:
             for a in stats.needs_attention
         ],
         "attention_more": stats.needs_attention_total - len(stats.needs_attention),
-        "skills": [],  # 0.7.0
+        "skills": [
+            {"skill": s.skill, "n": s.missing_in} for s in stats.top_missing_skills
+        ],
+        "skills_base": stats.jobs_with_skills,
     }
 
 

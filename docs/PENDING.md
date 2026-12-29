@@ -51,6 +51,17 @@ changes pass (`plugins/runway/evals/README.md`).
   authorization you can read and change (and `region`), `list_jobs` at real size, one record
   per posting, `job_stats` and the dashboard (in the chat in Claude Desktop), and the `.mcpb`.
 
+## Release 0.7.0, which includes 0.6.1 (ready, PR #61)
+
+PR #61 now holds both: the 0.6.1 fix (compact `list_jobs` rows failed client schema
+validation in every real session) and 0.7.0 (skills as data, `skill_gaps`, comparable scores,
+the dashboard's missing-skills panel). 495 tests; real-server evals 19/19.
+
+- [ ] **Publish** on GitHub: Releases → Draft a new release → tag `v0.7.0` → Target: the
+  branch → Publish. (To also publish 0.6.1 on its own, first tag `v0.6.1` with Target →
+  Recent commits → `d4c31a8`.) Wait for `publish` and `desktop-extension` to go green.
+- [ ] **Merge PR #61** into `master` only after PyPI has 0.7.0.
+
 ## Skipped on purpose
 
 - **0.4.1 and 0.5.0 are never published separately.** 0.6.0 contains both. Nothing to do.

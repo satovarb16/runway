@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_serializer
 
 from tools._db import connect, _normalize_timestamp
 from tools._urls import url_key
+from tools.skills import RUBRIC_VERSION, JobSkills, job_skills, replace_skills
 from tools.resumes import ResumeVersionSummary
 
 # ---------------------------------------------------------------------------
@@ -64,7 +65,11 @@ class StoredJob(BaseModel):
     title: str
     company: str
     country: str | None = None  # Claude-extracted free text; NULL for migrated rows
-    analyzed_at: str  # ISO-8601, server-stamped by save_job_analysis
+    # ISO-8601, server-stamped by save_job_analysis, so always stored. Optional
+    # in the published schema because compact list_jobs rows leave it out, and
+    # MCP clients validate every result against that schema (0.6.0 shipped it
+    # required, and every default list_jobs call failed in Claude Code).
+    analyzed_at: str | None = None
     status: ApplicationStatus = ApplicationStatus.NOT_APPLIED
     score: int | None = None
     recommendation: str | None = None
@@ -76,6 +81,10 @@ class StoredJob(BaseModel):
     notes: str | None = None
     status_notes: str | None = None
     # Derived from status_events, never stored on the row. Dates, not times.
+    # Who produced the score (0.7.0): the model Claude reported, and the
+    # scoring-guide version. NULL for scores saved before 0.7.0: unknown.
+    scored_by: str | None = None
+    rubric_version: int | None = None
     applied_at: str | None = None  # first `applied` event
     last_activity_at: str | None = None  # latest event of any kind
     days_since_activity: int | None = None
@@ -123,9 +132,20 @@ class ListJobsResult(BaseModel):
     total: int = 0  # jobs matching the filters, across all pages
     offset: int = 0
     has_more: bool = False
+    # True when the scored jobs on this page come from different rubric
+    # versions (or some from before 0.7.0): their scores aren't comparable.
+    mixed_rubrics: bool = False
     # "compact" leaves out notes, status_notes, country and analyzed_at.
     fields: str = "compact"
     error_message: str | None = None
+
+
+class ScoreRecord(BaseModel):
+    score: int | None = None
+    recommendation: str | None = None
+    scored_by: str | None = None  # None: unknown (saved before 0.7.0)
+    rubric_version: int | None = None
+    scored_at: str
 
 
 class GetJobResult(BaseModel):
@@ -139,6 +159,8 @@ class GetJobResult(BaseModel):
     # context by default (include_description=False is the default).
     resume_versions: list[ResumeVersionSummary] = []
     timeline: list[StatusEvent] = []  # oldest first
+    skills: JobSkills = JobSkills()  # what the analysis matched and found missing
+    score_history: list[ScoreRecord] = []  # every score, oldest first
     # "not_found" | "invalid_input" | "corrupt" | "ambiguous" (custom_title
     # matched more than one job — see get_job's docstring)
     error: str | None = None
@@ -249,7 +271,7 @@ def _similar_job(
 
 # Left out of compact list_jobs rows. last_activity_at stands in for the save
 # timestamp, and get_job has everything.
-_FULL_ONLY = ("notes", "status_notes", "country", "analyzed_at")
+_FULL_ONLY = ("notes", "status_notes", "country", "analyzed_at", "scored_by")
 
 
 def _today() -> date:
@@ -461,6 +483,10 @@ def save_job_analysis(
     score: int | None = None,
     recommendation: str | None = None,
     notes: str | None = None,
+    matched_skills: list[str] | None = None,
+    missing_skills: list[str] | None = None,
+    required_missing: list[str] | None = None,
+    scored_by: str | None = None,
 ) -> SaveJobResult:
     """Persist an analyzed job record. Upserts by `id` then by `url` (D10).
 
@@ -502,6 +528,15 @@ def save_job_analysis(
         score:            0-100 match score (Claude-supplied). Omit-preserve.
         recommendation:   APPLY/CONSIDER/SKIP (Claude-supplied). Omit-preserve.
         notes:            Free-text notes. Omit-preserve.
+        matched_skills / missing_skills: the analysis's lists. Each one given
+                          replaces that list for the job; omitted keeps it.
+        required_missing: the missing skills the posting requires (added to
+                          missing_skills if absent there).
+        scored_by:        the model that produced `score` (e.g. its model id).
+                          Stored with the server's rubric version whenever a
+                          score or recommendation is given; every score is kept
+                          in the job's score history, so re-scoring never
+                          overwrites the earlier one.
 
     Returns:
         SaveJobResult with success=True, id, url, custom_title, updated flag
@@ -611,6 +646,15 @@ def save_job_analysis(
             final_status = (
                 existing["status"] if existing else ApplicationStatus.NOT_APPLIED.value
             )
+            rescored = score is not None or recommendation is not None
+            final_scored_by = (
+                scored_by if rescored else (existing["scored_by"] if existing else None)
+            )
+            final_rubric = (
+                RUBRIC_VERSION
+                if rescored
+                else (existing["rubric_version"] if existing else None)
+            )
             analyzed_at = datetime.now(timezone.utc).isoformat()
 
             # Validate types via pydantic BEFORE touching SQL, so a bad
@@ -639,7 +683,7 @@ def save_job_analysis(
                     conn.execute(
                         "UPDATE jobs SET url=?, custom_title=?, title=?, company=?, "
                         "country=?, score=?, recommendation=?, notes=?, analyzed_at=?, "
-                        "url_key=? WHERE id=?",
+                        "url_key=?, scored_by=?, rubric_version=? WHERE id=?",
                         (
                             final_url,
                             final_custom_title,
@@ -651,6 +695,8 @@ def save_job_analysis(
                             final_notes,
                             analyzed_at,
                             url_key(final_url),
+                            final_scored_by,
+                            final_rubric,
                             target_id,
                         ),
                     )
@@ -658,7 +704,8 @@ def save_job_analysis(
                     conn.execute(
                         "INSERT INTO jobs (id, url, custom_title, title, company, "
                         "country, status, score, recommendation, notes, analyzed_at, "
-                        "url_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "url_key, scored_by, rubric_version) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             target_id,
                             final_url,
@@ -672,6 +719,8 @@ def save_job_analysis(
                             final_notes,
                             analyzed_at,
                             url_key(final_url),
+                            final_scored_by,
+                            final_rubric,
                         ),
                     )
             except sqlite3.IntegrityError as exc:
@@ -691,6 +740,24 @@ def save_job_analysis(
                     analyzed_at[:10],
                     source="saved",
                 )
+
+            if rescored:
+                conn.execute(
+                    "INSERT INTO score_history (id, job_id, score, recommendation, "
+                    "scored_by, rubric_version, scored_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        uuid.uuid4().hex,
+                        target_id,
+                        final_score,
+                        final_recommendation,
+                        final_scored_by,
+                        final_rubric,
+                        analyzed_at,
+                    ),
+                )
+            replace_skills(
+                conn, target_id, matched_skills, missing_skills, required_missing
+            )
 
             if jd_text is not None:
                 conn.execute(
@@ -754,6 +821,7 @@ def list_jobs(
     stale_for_days: int | None = None,
     offset: int = 0,
     fields: str = "compact",
+    has_applied: bool | None = None,
 ) -> ListJobsResult:
     """Return stored job records with optional filtering, sorting, and paging.
 
@@ -786,6 +854,9 @@ def list_jobs(
         active_since: Jobs with any event on or after this date.
         stale_for_days: Jobs still `applied` or `interviewing` whose latest
                    event is at least this many days ago.
+        has_applied: True for jobs applied to at some point (whatever their
+                   status now: interviewing, rejected...), False for jobs never
+                   applied to. "Which X did I apply to?" is has_applied=True.
         offset:    Rows to skip, for the next page.
         fields:    "compact" (default) or "full" (adds notes, status_notes,
                    country, analyzed_at).
@@ -896,6 +967,11 @@ def list_jobs(
         where_clauses.append(clause)
         params.append(day)
 
+    if has_applied is not None:
+        where_clauses.append(
+            "applied_at IS NOT NULL" if has_applied else "applied_at IS NULL"
+        )
+
     if stale_for_days is not None:
         if stale_for_days < 1:
             return ListJobsResult(
@@ -954,9 +1030,11 @@ def list_jobs(
 
     if fields == "compact":
         jobs = [j.model_copy(update=dict.fromkeys(_FULL_ONLY)) for j in jobs]
+    rubrics = {j.rubric_version for j in jobs if j.score is not None}
     return ListJobsResult(
         success=True,
         jobs=jobs,
+        mixed_rubrics=len(rubrics) > 1,
         count=len(jobs),
         total=total,
         offset=offset,
@@ -1299,6 +1377,15 @@ def get_job(
                 (job.id,),
             ).fetchall()
             timeline = _timeline(conn, job.id)
+            skills = job_skills(conn, job.id)
+            history = [
+                ScoreRecord(**dict(r))
+                for r in conn.execute(
+                    "SELECT score, recommendation, scored_by, rubric_version, scored_at "
+                    "FROM score_history WHERE job_id = ? ORDER BY scored_at, rowid",
+                    (job.id,),
+                )
+            ]
     except (ValueError, sqlite3.Error) as exc:
         return GetJobResult(success=False, error="corrupt", message=str(exc))
 
@@ -1320,4 +1407,6 @@ def get_job(
         has_description=has_description,
         resume_versions=resume_versions,
         timeline=timeline,
+        skills=skills,
+        score_history=history,
     )

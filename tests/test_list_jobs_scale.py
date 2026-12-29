@@ -183,3 +183,12 @@ def test_bad_arguments_are_explained(db_path, kwargs, fragment):
     result = list_jobs(**kwargs)
     assert not result.success
     assert fragment in result.error_message
+
+
+def test_has_applied_means_applied_at_some_point(db_path):
+    applied = _save(1)
+    set_application_status(status="applied", id=applied.id, occurred_at=_ago(9))
+    set_application_status(status="rejected", id=applied.id, occurred_at=_ago(2))
+    never = _save(2)
+    assert [j.id for j in list_jobs(has_applied=True).jobs] == [applied.id]
+    assert [j.id for j in list_jobs(has_applied=False).jobs] == [never.id]

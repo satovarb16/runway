@@ -41,6 +41,11 @@ in all six places below.**
    > omission is the dangerous one — nothing was checking the snippet every manual
    > installer pastes.
 
+   Before cutting the tag, run the real-server evals on the release branch and record the
+   result in `real_evals/README.md`: `uv run --extra dev python -m real_evals.run`. They
+   catch what unit tests can't, such as a result a real client rejects (0.6.0's compact
+   `list_jobs` rows).
+
 2. Verify they all match:
    ```bash
    uv run --extra dev pytest tests/test_docs_audit.py -q

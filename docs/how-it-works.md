@@ -198,6 +198,27 @@ at, so the append-only tree stays intact and only the pointer dies. There's no u
 result is a receipt: it names the job and every resume version that was unlinked.
 
 
+## Skills and comparable scores (0.7.0)
+
+Every evaluation already produced a list of skills the resume shows and skills it doesn't.
+Since 0.7.0 those lists are stored per job (`job_skills`), with which missing skills the
+posting required. Names are kept as written and counted by a normalized key: lowercased,
+spaces and hyphens collapsed, and a small alias table (`K8s` → `kubernetes`, `golang` →
+`go`, `postgres` → `postgresql`). That turns 40 one-off analyses into a history
+`skill_gaps` can count: "Terraform was missing in 14 of the 40 jobs you looked at, required
+in 9."
+
+"Missing" means missing **from the resume**, not from the person. When the same skill keeps
+coming up, the evaluate skill asks whether it's a gap to learn or a line to add to the
+resume, and adds nothing the user doesn't confirm having.
+
+Scores only compare if they're the same measurement. Every score is stored with the model
+that produced it (`scored_by`, which Claude passes) and the scoring guide's version
+(`rubric_version`, which the server sets from `tools/skills.py`). `score_history` keeps
+every score a job has had, so re-scoring with a newer model adds a row instead of erasing
+the old one, and `list_jobs` flags `mixed_rubrics` when a page mixes versions. Scores saved
+before 0.7.0 get one history row with the model and rubric left empty: unknown, not guessed.
+
 ## Storage, migration and upgrades
 
 All data lives in one local SQLite database at `~/.config/runway-mcp/runway.db` (or the

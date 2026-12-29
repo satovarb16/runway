@@ -29,6 +29,7 @@ from tools.stats import (
     job_stats,
     show_dashboard,
 )
+from tools.skills import skill_gaps
 from tools.status import package_version, runway_status
 from tools.work_auth import get_work_authorization, set_work_authorization
 
@@ -73,23 +74,21 @@ _TOOLS = [
         analyze_job,
         "Load what's needed to score a job",
         _READ,
-        "Call before scoring a job the user pasted or linked. Returns the user's general "
-        "resume, a scoring guide, and a work-authorization check for `country` against "
-        "the declared countries. You score the match yourself from the posting text in "
-        "the conversation; this tool never sees the posting. Pass `country` as one "
-        "English country name, or a list for a posting open in several ('US or Canada'). "
-        "Normalize cities and local spellings first. work_authorization.status is "
-        "authorized, warned, region (the posting names an area like EMEA: ask which "
-        "countries) or undetermined. Pass `url` "
-        "if there is one, else a short `custom_title`. Errors: no_resume, "
-        "no_work_authorization, ambiguous_custom_title, corrupt.",
+        "Call before scoring a job. Returns the general resume, a scoring guide, and a "
+        "work-authorization check of `country` (one English country name, or a list for "
+        "'US or Canada') against the declared countries; this tool never sees the "
+        "posting. work_authorization.status: authorized, warned, region (an area like "
+        "EMEA: ask which countries) or undetermined. Pass `url`, else a short "
+        "`custom_title`. Errors: no_resume, no_work_authorization, "
+        "ambiguous_custom_title, corrupt.",
     ),
     (
         save_job_analysis,
         "Save a job",
         _WRITE,
         "Save or update a job: title, company, country, score (0-100), recommendation "
-        "(APPLY, CONSIDER or SKIP), notes (the analysis), and jd_text (the full posting). "
+        "(APPLY, CONSIDER or SKIP), notes (the analysis), jd_text (the full posting), "
+        "matched_skills, missing_skills, required_missing and scored_by (your model id). "
         "A new job needs a url or a custom_title. Pass `id` to update a saved job; with "
         "no id, a url for an already-saved posting (even with tracking parameters or "
         "another LinkedIn form) updates that job. Omitted fields keep their saved value. "
@@ -110,14 +109,12 @@ _TOOLS = [
         list_jobs,
         "List jobs",
         _READ,
-        "Saved jobs, 50 a page (limit, offset; total and has_more tell you if there are "
-        "more). Compact rows; fields='full' adds notes and timelines, or use get_job. "
-        "Filters: company, title, query (searches title, company, custom_title, notes), "
-        "status (one or a list), min_score, since (date saved), applied_since / "
-        "applied_before (YYYY-MM-DD, by applied_at), active_since, stale_for_days "
-        "(applied or interviewing with no event for N days). sort_by: analyzed_at "
-        "(newest saved), score, last_activity_at. Statuses: not_applied, applied, "
-        "interviewing, offer, rejected, withdrawn, ghosted.",
+        "Saved jobs, 50 compact rows a page (offset, total, has_more); fields='full' adds "
+        "notes, or use get_job. Filters: company, title, query (title, company, "
+        "custom_title, notes), status (one or a list), has_applied (applied at some "
+        "point), min_score, since (date saved), applied_since / applied_before "
+        "(YYYY-MM-DD), active_since, stale_for_days. sort_by: analyzed_at, score, "
+        "last_activity_at. mixed_rubrics=true: scores aren't comparable, say so.",
     ),
     (
         set_application_status,
@@ -188,6 +185,16 @@ _TOOLS = [
         "interview rate, median days from applying to a first reply, and applications "
         "past the follow-up window (follow_up or possibly_ghosted). small_sample=true "
         "means under 5 applications: say the rates are early.",
+    ),
+    (
+        skill_gaps,
+        "Skills most often missing",
+        _READ,
+        "Across saved jobs: the skills most often missing from the resume, with how many "
+        "jobs missed each and how many required it. Filters as list_jobs (since, status, "
+        "title, has_applied). group_by: none, outcome (rejected / reached_interview / "
+        "no_answer_yet) or month. small_sample=true under 5 jobs. Counts, not causes: "
+        "never say a skill caused a rejection.",
     ),
     (
         get_work_authorization,

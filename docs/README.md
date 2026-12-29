@@ -16,6 +16,8 @@ The [README](../README.md) is the user guide. This folder is for everything behi
 - [Releasing](../RELEASING.md): the version checklist and the release workflow.
 - [Eval suite](../plugins/runway/evals/README.md): how Claude's use of Runway is measured, with
   results per release.
+- [Real-server evals](../real_evals/README.md): this checkout's server, a seeded database, and
+  checks on what ends up in it.
 - [Pending](PENDING.md): steps that need a person (release, Claude Desktop check, icon).
 
 ## Plans and history

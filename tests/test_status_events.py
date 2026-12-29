@@ -243,7 +243,7 @@ def test_upgrading_a_real_040_database_backfills_its_timeline(db_path):
     ]
     assert timeline[1].note == "sent tailored"
     raw = sqlite3.connect(db_path)
-    assert raw.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION == 7
+    assert raw.execute("PRAGMA user_version").fetchone()[0] == _SCHEMA_VERSION
     raw.close()
 
 
