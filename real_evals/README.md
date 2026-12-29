@@ -15,7 +15,15 @@ PyPI release), pointed at a fresh database seeded for that case. After the run i
 uv run --extra dev python -m real_evals.run                 # all cases, 2 at a time
 uv run --extra dev python -m real_evals.run --case 's3*'    # some cases
 uv run --extra dev python -m real_evals.run -j 3 --model haiku
+uv run --extra dev python -m real_evals.run --ablation -j 3    # with vs. without Runway
 ```
+
+**`--ablation`** runs every case a second time as plain Claude: no plugin, no Runway server,
+same prompt, same files, same checks. It reports both scores and the gap, twice: on all
+checks, and on value checks alone. Guardrails ("nothing changes", "no …") pass for free
+without Runway, since nothing can be written, so the value-only gap is the honest measure of
+what Runway adds. A case where plain Claude passes a value check is worth reading: either
+the model can now do that on its own, or the check is too easy.
 
 Every case is a real Claude session on your credential (about $0.15 each, $2 for all 13 on
 the default model), so it isn't part of CI. Run it before a release and record the result in
@@ -41,3 +49,4 @@ own its database.
 | 2026-12-29 | 0.6.1 | default | 13/13 | $2.04 | After the fix, `has_applied`, and the leaner review skill: tool calls 73 → 60, full re-fetches 10 → 1. s2 re-run with the strict "exactly one tailored version" check: passes once the cloud-only `SendUserFile` tool is hidden, as it is for users. |
 | 2026-12-29 | 0.7.0 | default | 19/19 | $3.18 + judge | The 13 earlier cases plus 6 for skills as data: what to learn (dbt planted in 40 jobs), a rejection pattern without a causal claim, no pattern, a recurring gap the user doesn't have (no resume edit), interview prep, mixed rubrics. Three checks use a Sonnet judge (majority of 3); Haiku was tried first and failed good replies. |
 | 2026-12-29 | 0.8.0 | default | 23/23 | $3.88 + reruns | 4 new cases: the file you sent (q12), a spreadsheet (q13a, the CSV is opened and checked), a new-laptop backup (q13b, the backup is restored into an empty database and compared), applying with a file (g3). q12 first failed: Claude Code can't open Word files, so `get_sent_document` now returns the text Runway extracted; rerun passed at half the cost. q8's check was too specific (it demanded server-side title search; Claude answered correctly with one `has_applied` call) and now checks efficiency instead. |
+| 2026-12-29 | 0.8.0 | default | 24/24 | $8.04 | **Ablation: with 24/24; without, 0 of 24 cases pass any value check. Gap +1.00 on value checks, +0.64 on all checks** (0.5.0, mocked: +0.41). New q7 (220 jobs, 44 open: right count from 2 calls). The first ablation showed two weak checks, both fixed: q10's "already saved" matched any "already" (now judged: must say saved and applied); q11a's planted gap was dbt, which general advice names anyway (now Rust). |

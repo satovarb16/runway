@@ -440,6 +440,13 @@ Graders on the database state are the core: the database is the memory, so that'
 
 ## How we'll know value is back
 
+**Measured Dec 29, 2026, on 0.8.0** ([real-server evals](../real_evals/README.md)): all 13
+questions pass as real-server evals on the current model (24 cases, 24/24). Without Runway,
+plain Claude passes no value check in any of them: a gap of **+1.00** on value checks, +0.64
+counting guardrails (0.5.0, on a stand-in server: +0.41). Scale: a default page at 300 jobs
+stays under 5k tokens, and q7 answers "what am I waiting on?" across 220 jobs in 2 calls. The
+export, import round trip is lossless (tested).
+
 1. **The question table.** All 13 rows pass as evals on the current model, at or above the release threshold.
 2. **Ablation gap.** With the plugin vs. without it, Q3–Q13 show a clear win. That's the measured answer to "why install this".
 3. **Setup.** A fresh install reaches its first scored job with no error responses (the S1 and S2 evals).

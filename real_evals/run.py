@@ -193,6 +193,13 @@ class Result:
     reply: str = ""
     calls: list = field(default_factory=list)
     error: str | None = None
+    without: bool = False  # the ablation arm: plain Claude, no Runway
+
+    def score(self, value_only: bool = False) -> float:
+        passed = [d for d in self.passed if not (value_only and is_guardrail(d))]
+        failed = [d for d in self.failed if not (value_only and is_guardrail(d))]
+        total = len(passed) + len(failed)
+        return len(passed) / total if total else 1.0
 
 
 def _parse(stream: str) -> tuple[str, list[tuple[str, dict]], float, int, str | None]:
@@ -224,7 +231,13 @@ def _parse(stream: str) -> tuple[str, list[tuple[str, dict]], float, int, str | 
     return reply, calls, cost, turns, error
 
 
-def _run_case(case: Case, model: str | None) -> Result:
+def is_guardrail(description: str) -> bool:
+    """Checks that something did NOT happen. Without Runway they pass for free
+    (nothing can be written), so the ablation reports a score without them."""
+    return description.lower().startswith(("nothing", "no "))
+
+
+def _run_case(case: Case, model: str | None, without: bool = False) -> Result:
     started = time.time()
     work = Path(tempfile.mkdtemp(prefix=f"runway-real-{case.name}-"))
     db_path = work / "runway.db"
@@ -257,19 +270,19 @@ def _run_case(case: Case, model: str | None) -> Result:
             }
         )
     )
+    # The ablation arm is plain Claude: no plugin, no Runway server, same
+    # prompt, same files, same checks. What it can't do is what Runway adds.
+    runway = (
+        [] if without else ["--plugin-dir", str(PLUGIN), "--mcp-config", str(config)]
+    )
+    allowed = [*([] if without else ["mcp__runway__*", "Skill"]), *case.tools]
     command = [
         "claude",
         "-p",
         prompt,
-        "--plugin-dir",
-        str(PLUGIN),
-        "--mcp-config",
-        str(config),
+        *runway,
         "--strict-mcp-config",
-        "--allowedTools",
-        "mcp__runway__*",
-        "Skill",
-        *case.tools,
+        *(["--allowedTools", *allowed] if allowed else []),
         # Tools this cloud environment adds but a user's Claude Code doesn't have.
         "--disallowedTools",
         "SendUserFile",
@@ -297,7 +310,14 @@ def _run_case(case: Case, model: str | None) -> Result:
     except subprocess.TimeoutExpired:
         reply, calls, cost, turns, error = "", [], 0.0, 0, "timeout"
 
-    result = Result(name=case.name, cost=cost, reply=reply, calls=calls, error=error)
+    result = Result(
+        name=case.name,
+        cost=cost,
+        reply=reply,
+        calls=calls,
+        error=error,
+        without=without,
+    )
     with _ENV_LOCK:
         os.environ["RUNWAY_DB_PATH"] = str(db_path)
         os.environ["RUNWAY_FOLLOW_UP_DAYS"] = str(case.follow_up_days)
@@ -320,14 +340,22 @@ def main() -> int:
     parser.add_argument("--case", default="*", help="glob over case names")
     parser.add_argument("--model", default=None)
     parser.add_argument("-j", "--jobs", type=int, default=2)
+    parser.add_argument(
+        "--ablation",
+        action="store_true",
+        help="also run every case without Runway and report the gap",
+    )
     args = parser.parse_args()
 
     selected = [c for c in CASES if fnmatch.fnmatch(c.name, args.case)]
     if not selected:
         print(f"no case matches {args.case!r}")
         return 2
+    runs = [(c, False) for c in selected] + (
+        [(c, True) for c in selected] if args.ablation else []
+    )
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lambda c: _run_case(c, args.model), selected))
+        results = list(pool.map(lambda cw: _run_case(cw[0], args.model, cw[1]), runs))
 
     RESULTS.mkdir(exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
@@ -335,6 +363,8 @@ def main() -> int:
     out.write_text(json.dumps([r.__dict__ for r in results], indent=2, default=str))
 
     total = 0.0
+    if args.ablation:
+        return _report_ablation(results, out)
     for r in results:
         total += r.cost
         mark = "✓" if not r.failed and not r.error else "✗"
@@ -350,6 +380,39 @@ def main() -> int:
         f"\n{passed}/{len(results)} cases passed · ${total:.2f} · {out.relative_to(ROOT)}"
     )
     return 0 if passed == len(results) else 1
+
+
+def _report_ablation(results: list[Result], out: Path) -> int:
+    """Per case: score with Runway, without, and the gap, on all checks and on
+    the value checks alone (guardrails pass for free without Runway)."""
+    by = {(r.name, r.without): r for r in results}
+    names = list(dict.fromkeys(r.name for r in results))
+    print(
+        f"{'case':34} {'with':>5} {'w/out':>6} {'gap':>6}   value-only: with  w/out   gap"
+    )
+    gaps, value_gaps, cost = [], [], 0.0
+    for name in names:
+        w, wo = by[(name, False)], by[(name, True)]
+        cost += w.cost + wo.cost
+        a, b = w.score(), wo.score()
+        va, vb = w.score(value_only=True), wo.score(value_only=True)
+        gaps.append(a - b)
+        value_gaps.append(va - vb)
+        flag = "  ERROR" if w.error or wo.error else ""
+        print(
+            f"{name:34} {a:5.2f} {b:6.2f} {a - b:+6.2f}               {va:4.2f}  {vb:5.2f} "
+            f"{va - vb:+5.2f}{flag}"
+        )
+    mean = sum(gaps) / len(gaps)
+    value_mean = sum(value_gaps) / len(value_gaps)
+    passed = sum(
+        1 for n in names if not by[(n, False)].failed and not by[(n, False)].error
+    )
+    print(
+        f"\nwith Runway: {passed}/{len(names)} cases fully passed · mean gap {mean:+.2f} "
+        f"(value checks only: {value_mean:+.2f}) · ${cost:.2f} · {out.relative_to(ROOT)}"
+    )
+    return 0
 
 
 if __name__ == "__main__":
