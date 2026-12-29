@@ -94,3 +94,24 @@ def job(
         )
         assert result.success, result.message
     return saved.id
+
+
+def sent_file(
+    job_id: str, name: str, data: bytes, sent_on_days_ago: int = 0, version=None
+) -> str:
+    """Record a file as sent for a job (0.8.0), from a throwaway copy on disk."""
+    import tempfile
+    from pathlib import Path
+
+    from tools.files import record_sent_document
+
+    folder = Path(tempfile.mkdtemp(prefix="runway-seed-"))
+    (folder / name).write_bytes(data)
+    result = record_sent_document(
+        job_id=job_id,
+        path=str(folder / name),
+        resume_version_id=version,
+        sent_on=ago(sent_on_days_ago),
+    )
+    assert result.success, result.message
+    return result.document.id

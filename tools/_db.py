@@ -65,7 +65,7 @@ _DEFAULT_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
 # (set by the plugin's `db_path` user setting) may override it.
 _DB_PATH: Path = _DEFAULT_DB_PATH
 _DB_PATH_ENV = "RUNWAY_DB_PATH"
-_SCHEMA_VERSION: int = 8
+_SCHEMA_VERSION: int = 9
 _BUSY_TIMEOUT_MS: int = 10_000
 
 _JOBS_JSON_NAME = "jobs.json"
@@ -378,6 +378,51 @@ def _add_scoring_columns(conn: sqlite3.Connection) -> None:
         )
 
 
+# The original file a resume version was read from (0.8.0): its name, size,
+# sha256 and bytes, so a version traces back to the exact PDF or Word file.
+# One per version at most, written with the version and never changed: the
+# same append-only promise resume_versions makes.
+_RESUME_FILES_TABLE = """
+    CREATE TABLE IF NOT EXISTS resume_files (
+        version_id TEXT PRIMARY KEY REFERENCES resume_versions(id),
+        filename   TEXT NOT NULL,
+        size       INTEGER NOT NULL,
+        sha256     TEXT NOT NULL,
+        content    BLOB NOT NULL,
+        stored_at  TEXT NOT NULL
+    )
+"""
+_RESUME_FILES_NO_UPDATE = (
+    "CREATE TRIGGER IF NOT EXISTS resume_files_no_update BEFORE UPDATE ON resume_files "
+    "BEGIN SELECT RAISE(ABORT, 'resume_files is append-only: a stored file never changes'); END"
+)
+_RESUME_FILES_NO_DELETE = (
+    "CREATE TRIGGER IF NOT EXISTS resume_files_no_delete BEFORE DELETE ON resume_files "
+    "BEGIN SELECT RAISE(ABORT, 'resume_files is append-only: a stored file is never deleted'); END"
+)
+
+# The files actually sent for a job (0.8.0): a copy of each, its checksum, and
+# the text where it can be read without a heavy dependency (.md, .txt, .docx).
+# This is what makes "the exact resume you sent" true for files, not only for
+# the text Claude drafted. They belong to the job and go when it's deleted.
+_SENT_DOCUMENTS_TABLE = """
+    CREATE TABLE IF NOT EXISTS sent_documents (
+        id                TEXT PRIMARY KEY,
+        job_id            TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        resume_version_id TEXT REFERENCES resume_versions(id),
+        path              TEXT NOT NULL,
+        filename          TEXT NOT NULL,
+        size              INTEGER NOT NULL,
+        sha256            TEXT NOT NULL,
+        content           BLOB NOT NULL,
+        text              TEXT,
+        sent_on           TEXT NOT NULL,
+        recorded_at       TEXT NOT NULL
+    )
+"""
+_SENT_DOCUMENTS_INDEX = "CREATE INDEX IF NOT EXISTS idx_sent_documents_job ON sent_documents(job_id, sent_on)"
+
+
 # schema version -> steps that carry a database from version-1 to it. A step
 # is either a SQL string or a callable taking the open connection, for the
 # cases SQL alone cannot express idempotently.
@@ -411,6 +456,13 @@ _UPGRADES: dict[int, tuple[_UpgradeStep, ...]] = {
         _SCORE_HISTORY_TABLE,
         _SCORE_HISTORY_INDEX,
         _add_scoring_columns,
+    ),
+    9: (
+        _RESUME_FILES_TABLE,
+        _RESUME_FILES_NO_UPDATE,
+        _RESUME_FILES_NO_DELETE,
+        _SENT_DOCUMENTS_TABLE,
+        _SENT_DOCUMENTS_INDEX,
     ),
 }
 
@@ -468,6 +520,11 @@ _SCHEMA_STATEMENTS: list[str] = [
     _JOB_SKILLS_INDEX,
     _SCORE_HISTORY_TABLE,
     _SCORE_HISTORY_INDEX,
+    _RESUME_FILES_TABLE,
+    _RESUME_FILES_NO_UPDATE,
+    _RESUME_FILES_NO_DELETE,
+    _SENT_DOCUMENTS_TABLE,
+    _SENT_DOCUMENTS_INDEX,
     "CREATE INDEX idx_jobs_status_score ON jobs(status, score DESC)",
     "CREATE INDEX idx_jobs_analyzed_at ON jobs(analyzed_at DESC)",
     "CREATE INDEX idx_resume_versions_job_id ON resume_versions(job_id)",

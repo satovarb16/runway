@@ -51,16 +51,23 @@ changes pass (`plugins/runway/evals/README.md`).
   authorization you can read and change (and `region`), `list_jobs` at real size, one record
   per posting, `job_stats` and the dashboard (in the chat in Claude Desktop), and the `.mcpb`.
 
-## Release 0.7.0, which includes 0.6.1 (ready, PR #61)
+## Release 0.7.0 — done (Dec 29, 2026)
 
-PR #61 now holds both: the 0.6.1 fix (compact `list_jobs` rows failed client schema
-validation in every real session) and 0.7.0 (skills as data, `skill_gaps`, comparable scores,
-the dashboard's missing-skills panel). 495 tests; real-server evals 19/19.
+Published from PR #61 (with the 0.6.1 fix inside). Verified after release: tag, GitHub
+release with `runway-0.7.0.mcpb`, all Release jobs green, PyPI 0.7.0, merge after the upload,
+CI green on `master`, a fresh plugin install from the marketplace, and the published wheel
+run through an MCP client.
 
-- [ ] **Publish** on GitHub: Releases → Draft a new release → tag `v0.7.0` → Target: the
-  branch → Publish. (To also publish 0.6.1 on its own, first tag `v0.6.1` with Target →
-  Recent commits → `d4c31a8`.) Wait for `publish` and `desktop-extension` to go green.
-- [ ] **Merge PR #61** into `master` only after PyPI has 0.7.0.
+## Release 0.8.0 (ready)
+
+Files you keep and data you take with you: the original CV file stored with each resume
+version, the exact files sent for each job (`record_sent_document`, `get_sent_document`,
+`export_file`), and `export_data` / `import_data` with a tested lossless round trip.
+535 tests; real-server evals 23/23.
+
+- [ ] **Publish** on GitHub: Releases → Draft a new release → tag `v0.8.0` → Target: the
+  branch → Publish. Wait for `publish` and `desktop-extension` to go green.
+- [ ] **Merge the 0.8.0 PR** only after PyPI has 0.8.0.
 
 ## Skipped on purpose
 

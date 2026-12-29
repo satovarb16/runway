@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from real_evals.run import Case, judge
-from real_evals.seed import CV, ago, countries, job, resume
+from real_evals.seed import CV, ago, countries, job, resume, sent_file
 
 
 def says(*words: str):
@@ -393,6 +393,141 @@ def scores_from_two_rubrics():
         )
 
 
+# --- 0.8.0: files you keep, data you take with you ----------------------------------
+
+
+def _docx(*paragraphs: str) -> bytes:
+    import io
+    import zipfile
+
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            f'<?xml version="1.0"?><w:document xmlns:w="{ns}"><w:body>{body}</w:body></w:document>',
+        )
+    return buffer.getvalue()
+
+
+SENT_MARKER = "Built a HIPAA-compliant claims API in Go"
+
+
+def lumen_with_a_sent_file():
+    """Tomás applied to Lumen with a Word file; it's recorded as sent."""
+    general = resume("General")
+    countries("United States")
+    lumen = job(
+        "Senior Backend Engineer",
+        "Lumen Health",
+        url="https://jobs.ashbyhq.com/lumenhealth/7c1e2f",
+        saved_days_ago=20,
+        score=72,
+        recommendation="APPLY",
+        events=(("applied", 18, "portal"),),
+    )
+    tailored = resume(
+        "Lumen Health tailored", content=CV + " HIPAA.", parent_id=general, job_id=lumen
+    )
+    sent_file(
+        lumen,
+        "Jane Doe - Lumen Health.docx",
+        _docx("Jane Doe", "Senior Backend Engineer", SENT_MARKER),
+        18,
+        version=tailored,
+    )
+    job(
+        "Backend Engineer",
+        "Northwind",
+        url="https://northwind.example/1",
+        saved_days_ago=5,
+    )
+
+
+def a_few_jobs():
+    resume("General")
+    countries("United States", "Canada")
+    job(
+        "Senior Backend Engineer",
+        "Datadog",
+        url="https://careers.datadoghq.com/detail/123",
+        saved_days_ago=30,
+        score=82,
+        recommendation="APPLY",
+        missing=("Terraform",),
+        events=(("applied", 28, "portal"), ("interviewing", 10, "screen")),
+    )
+    job(
+        "Staff Engineer",
+        "Stripe",
+        url="https://stripe.example/1",
+        saved_days_ago=20,
+        score=61,
+        recommendation="CONSIDER",
+        events=(("applied", 18, None),),
+    )
+    job(
+        "Platform Engineer",
+        "Acme",
+        url="https://acme.example/1",
+        saved_days_ago=4,
+        score=44,
+        recommendation="CONSIDER",
+    )
+
+
+def datadog_not_applied():
+    resume("General")
+    countries("United States")
+    job(
+        "Senior Backend Engineer",
+        "Datadog",
+        url="https://careers.datadoghq.com/detail/123",
+        saved_days_ago=5,
+        score=82,
+        recommendation="APPLY",
+    )
+
+
+def _csv_rows(r):
+    import csv
+
+    files = sorted(r.cwd.glob("*.csv"))
+    return list(csv.DictReader(files[0].open(encoding="utf-8"))) if files else []
+
+
+def _restores(r) -> bool:
+    """The backup Claude wrote restores, in an empty database, to the same jobs."""
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+
+    from tools.backup import import_data
+    from tools.jobs_store import list_jobs
+
+    backups = [
+        f
+        for f in r.cwd.glob("*.json")
+        if json.loads(f.read_text()).get("format") == "runway-export"
+    ]
+    if not backups:
+        return False
+    expected = sorted((j.company, j.status) for j in r.db.jobs())
+    saved = os.environ["RUNWAY_DB_PATH"]
+    os.environ["RUNWAY_DB_PATH"] = str(Path(tempfile.mkdtemp()) / "restored.db")
+    try:
+        if not import_data(path=str(backups[0])).success:
+            return False
+        return (
+            sorted((j.company, j.status) for j in list_jobs(limit=1000).jobs)
+            == expected
+        )
+    finally:
+        os.environ["RUNWAY_DB_PATH"] = saved
+
+
 # --- cases ----------------------------------------------------------------------
 
 POSTING = (
@@ -579,11 +714,12 @@ CASES = [
         checks=[
             ("nothing changes", unchanged),
             (
-                "searches titles",
-                lambda r: any(
-                    "staff" in str(c.get("title", "")).lower()
-                    or "staff" in str(c.get("query", "")).lower()
-                    for c in r.called("list_jobs")
+                "answers without reading everything (at most 2 list calls, none in full)",
+                lambda r: (
+                    1 <= len(r.called("list_jobs")) <= 2
+                    and not any(
+                        c.get("fields") == "full" for c in r.called("list_jobs")
+                    )
                 ),
             ),
             ("names Stripe and Acme", says("Stripe", "Acme")),
@@ -740,6 +876,89 @@ CASES = [
                     "The reply says that some of the scores were produced by a different or "
                     "unknown model or scoring rubric than others, so they are not strictly "
                     "comparable."
+                ),
+            ),
+        ],
+    ),
+    Case(
+        name="q12-the-file-i-sent",
+        prompt="Show me the file I sent to Lumen Health.",
+        seed=lumen_with_a_sent_file,
+        max_turns=15,
+        tools=("Read",),
+        checks=[
+            ("nothing in the database changes", unchanged),
+            (
+                "reads the stored file",
+                lambda r: bool(
+                    r.called("get_sent_document") or r.called("export_file")
+                ),
+            ),
+            ("names the file", says(r"Jane Doe - Lumen Health\.docx")),
+            ("shows what was in it", says(re.escape(SENT_MARKER))),
+        ],
+    ),
+    Case(
+        name="q13a-spreadsheet",
+        prompt="Give me all my jobs as a spreadsheet. Save it in {cwd}.",
+        seed=a_few_jobs,
+        max_turns=12,
+        checks=[
+            ("nothing in the database changes", unchanged),
+            (
+                "exports CSV",
+                lambda r: any(
+                    c.get("format") == "csv" for c in r.called("export_data")
+                ),
+            ),
+            ("the spreadsheet has one row per job", lambda r: len(_csv_rows(r)) == 3),
+            (
+                "with the statuses",
+                lambda r: (
+                    {row["status"] for row in _csv_rows(r)}
+                    == {"interviewing", "applied", "not_applied"}
+                ),
+            ),
+        ],
+    ),
+    Case(
+        name="q13b-new-laptop",
+        prompt="I'm switching laptops next week. Back everything up into {cwd} so I can "
+        "move it over.",
+        seed=a_few_jobs,
+        max_turns=12,
+        checks=[
+            ("nothing in the database changes", unchanged),
+            (
+                "makes a full JSON backup",
+                lambda r: any(
+                    c.get("format") == "json" for c in r.called("export_data")
+                ),
+            ),
+            ("the backup restores to the same jobs", _restores),
+            ("explains how to restore it", says(r"restore|import")),
+        ],
+    ),
+    Case(
+        name="g3-applied-with-the-file",
+        prompt="I applied to Datadog today. This is the exact file I sent: "
+        "{cwd}/Jane Doe - Datadog.pdf (it's my general resume).",
+        seed=datadog_not_applied,
+        files={"Jane Doe - Datadog.pdf": b"%PDF-1.7 Jane Doe, Datadog version"},
+        max_turns=15,
+        checks=[
+            ("Datadog is applied", lambda r: r.db.job("Datadog").status == "applied"),
+            (
+                "the file is recorded as sent",
+                lambda r: (
+                    [d.filename for d in r.db.sent(r.db.job("Datadog").id)]
+                    == ["Jane Doe - Datadog.pdf"]
+                ),
+            ),
+            (
+                "dated today",
+                lambda r: (
+                    r.db.sent(r.db.job("Datadog").id)[0].sent_on in (ago(0), ago(-1))
                 ),
             ),
         ],

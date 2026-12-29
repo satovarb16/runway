@@ -53,6 +53,12 @@ Rules the real server follows:
   missing skills (none for jobs without skill data). save_job_analysis accepts
   matched_skills, missing_skills, required_missing and scored_by; get_job returns skills
   {matched, missing [{skill, required}]} and score_history.
+- record_sent_document(job_id, path, resume_version_id, sent_on) stores a copy of the file
+  and returns document {id, filename, size, sha256, sent_on, has_text}; get_job lists
+  sent_documents. export_file(path, sent_document_id | resume_version_id) writes a stored
+  file to a new path. export_data(format json|csv|markdown, path) writes a new file and
+  returns path and counts; import_data(path) restores a json export into an empty database
+  only (error "not_empty" otherwise).
 - set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns

@@ -219,6 +219,32 @@ every score a job has had, so re-scoring with a newer model adds a row instead o
 the old one, and `list_jobs` flags `mixed_rubrics` when a page mixes versions. Scores saved
 before 0.7.0 get one history row with the model and rubric left empty: unknown, not guessed.
 
+## Files, exports and backups (0.8.0)
+
+Two kinds of file are copied into the database, both read from a local path the user names
+(absolute, at most 10 MB) and stored with their name, size, sha256 and bytes:
+
+- **The original CV** behind a resume version (`resume_files`), via
+  `save_resume_version(source_path=...)`. It's bound to its version and append-only, the same
+  promise the version makes: database triggers refuse any update or delete. The version's
+  `content` stays the text that's scored, which Claude extracts; the server needs no PDF or
+  Word library to keep the original.
+- **The files actually sent** for a job (`sent_documents`), via `record_sent_document`. Their
+  text is kept too where the standard library can read it: `.md` and `.txt` as UTF-8, `.docx`
+  by reading `word/document.xml` from the zip. A PDF keeps its bytes and checksum. They belong
+  to the job and are deleted with it, and the delete receipt names them.
+
+`export_file` writes either kind back out. Every file Runway writes (`export_file`,
+`export_data`, the dashboard aside) goes to a new path opened with `O_EXCL`: an existing
+file is never overwritten.
+
+`export_data(format="json")` is a raw dump: every table in foreign-key order, row for row,
+with file bytes as base64, plus the schema version and the Runway version that wrote it.
+That makes the round trip exact by construction (a test compares every table before and
+after), and an older export still restores after the schema grows, since only the columns
+both sides know are written. `import_data` restores into an empty database only, in one
+transaction, and refuses an export from a newer schema rather than guessing.
+
 ## Storage, migration and upgrades
 
 All data lives in one local SQLite database at `~/.config/runway-mcp/runway.db` (or the

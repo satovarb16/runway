@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tools._db import connect
+from tools.files import FileError, read_local_file
 
 # ---------------------------------------------------------------------------
 # Pydantic models
@@ -58,6 +59,14 @@ class ResumeVersion(BaseModel):
     kind: str = "general"  # "general" | "tailored", fixed at save time
 
 
+class SourceFile(BaseModel):
+    """The original file a version was read from (0.8.0), without its bytes."""
+
+    filename: str
+    size: int
+    sha256: str
+
+
 class SaveResumeVersionResult(BaseModel):
     """Return value for save_resume_version."""
 
@@ -67,8 +76,9 @@ class SaveResumeVersionResult(BaseModel):
     parent_id: str | None = None
     job_id: str | None = None
     kind: str | None = None
+    source_file: SourceFile | None = None
     error: str | None = (
-        # "invalid_parent" | "parent_not_found" | "job_not_found"
+        # "invalid_parent" | "parent_not_found" | "job_not_found" | "file_error"
         # | "invalid_input" | "write_error" | "corrupt"
         None
     )
@@ -80,6 +90,7 @@ class GetResumeVersionResult(BaseModel):
 
     success: bool
     version: ResumeVersion | None = None
+    source_file: SourceFile | None = None  # the original PDF/Word file, if one was kept
     error: str | None = None  # "not_found" | "corrupt"
     message: str | None = None
 
@@ -197,6 +208,7 @@ def save_resume_version(
     label: str,
     parent_id: str | None = None,
     job_id: str | None = None,
+    source_path: str | None = None,
 ) -> SaveResumeVersionResult:
     """Append a new resume version to the store. Never mutates or deletes.
 
@@ -213,6 +225,11 @@ def save_resume_version(
         parent_id: id of the version this one derives from. None only on the
                    very first save (establishes the base).
         job_id:    Optional job id this version was tailored for.
+        source_path: Optional absolute path of the original file (PDF, Word,
+                   text) the content was read from. A copy (name, size,
+                   sha256, bytes) is stored with the version and never
+                   changes, so the version traces back to the exact file.
+                   The text in `content` is still what's stored and scored.
 
     Returns:
         SaveResumeVersionResult with success=True, id, label, parent_id,
@@ -220,6 +237,20 @@ def save_resume_version(
         ("invalid_parent", "parent_not_found", "job_not_found",
         "invalid_input", "corrupt", "write_error").
     """
+    source = None
+    if source_path is not None:
+        try:
+            source = read_local_file(source_path)
+        except FileError as exc:
+            return SaveResumeVersionResult(
+                success=False, error="file_error", message=str(exc)
+            )
+        except OSError as exc:
+            return SaveResumeVersionResult(
+                success=False,
+                error="file_error",
+                message=f"Couldn't read {source_path!r}: {exc}",
+            )
     try:
         with connect(write=True) as conn:
             # Emptiness test, never a real count: COUNT(*) walks the whole
@@ -305,6 +336,13 @@ def save_resume_version(
                         record.kind,
                     ),
                 )
+                if source is not None:
+                    filename, size, sha256, data = source
+                    conn.execute(
+                        "INSERT INTO resume_files (version_id, filename, size, sha256, "
+                        "content, stored_at) VALUES (?, ?, ?, ?, ?, ?)",
+                        (record.id, filename, size, sha256, data, record.created_at),
+                    )
                 if record.kind == "general":
                     # A new CV supersedes any pin: "I updated my CV" must
                     # take effect, never be silently overridden by an old pin.
@@ -323,6 +361,11 @@ def save_resume_version(
                 parent_id=record.parent_id,
                 job_id=record.job_id,
                 kind=record.kind,
+                source_file=SourceFile(
+                    filename=source[0], size=source[1], sha256=source[2]
+                )
+                if source
+                else None,
             )
     except ValueError as exc:
         return SaveResumeVersionResult(success=False, error="corrupt", message=str(exc))
@@ -339,7 +382,8 @@ def save_resume_version(
 def get_resume_version(id: str) -> GetResumeVersionResult:
     """Retrieve a single resume version by id, or the most recent via "latest".
 
-    This tool NEVER raises.
+    `source_file` names the original file the version was read from, when one
+    was kept (export_file writes it back out). This tool NEVER raises.
 
     Args:
         id: Exact version id, or the literal string "latest" for the most
@@ -355,28 +399,26 @@ def get_resume_version(id: str) -> GetResumeVersionResult:
                 row = conn.execute(
                     "SELECT * FROM resume_versions ORDER BY created_at DESC LIMIT 1"
                 ).fetchone()
-                if row is None:
-                    return GetResumeVersionResult(
-                        success=False,
-                        error="not_found",
-                        message="No resume versions have been saved yet.",
-                    )
-                return GetResumeVersionResult(
-                    success=True, version=_row_to_version(row)
-                )
-
-            row = conn.execute(
-                "SELECT * FROM resume_versions WHERE id = ?", (id,)
-            ).fetchone()
+                missing = "No resume versions have been saved yet."
+            else:
+                row = conn.execute(
+                    "SELECT * FROM resume_versions WHERE id = ?", (id,)
+                ).fetchone()
+                missing = f"No resume version exists with id {id!r}."
             if row is None:
                 return GetResumeVersionResult(
-                    success=False,
-                    error="not_found",
-                    message=f"No resume version exists with id {id!r}.",
+                    success=False, error="not_found", message=missing
                 )
-            return GetResumeVersionResult(success=True, version=_row_to_version(row))
+            file_row = conn.execute(
+                "SELECT filename, size, sha256 FROM resume_files WHERE version_id = ?",
+                (row["id"],),
+            ).fetchone()
     except (ValueError, sqlite3.Error) as exc:
         return GetResumeVersionResult(success=False, error="corrupt", message=str(exc))
+    result = GetResumeVersionResult(success=True, version=_row_to_version(row))
+    if file_row is not None:
+        result.source_file = SourceFile(**dict(file_row))
+    return result
 
 
 def list_resume_versions(

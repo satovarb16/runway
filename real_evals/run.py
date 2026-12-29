@@ -70,6 +70,11 @@ class Db:
 
         return get_job(id=job_id).skills
 
+    def sent(self, job_id: str):
+        from tools.jobs_store import get_job
+
+        return get_job(id=job_id).sent_documents
+
     def has_description(self, job_id: str) -> bool:
         from tools.jobs_store import get_job
 
@@ -111,6 +116,9 @@ class Run:
     error: str | None
     before: dict
     db: Db
+    cwd: Path | None = (
+        None  # Claude's working folder: files a case gave it, files it wrote
+    )
 
     def called(self, tool: str) -> list[dict]:
         return [inp for name, inp in self.calls if name == tool]
@@ -170,6 +178,9 @@ class Case:
     max_turns: int = 20
     follow_up_days: int = 10
     tools: tuple[str, ...] = ()  # extra built-in tools to allow
+    # Files put in Claude's working folder before the run (name -> content).
+    # The prompt may say {cwd} for that folder's absolute path.
+    files: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -218,6 +229,10 @@ def _run_case(case: Case, model: str | None) -> Result:
     work = Path(tempfile.mkdtemp(prefix=f"runway-real-{case.name}-"))
     db_path = work / "runway.db"
     (work / "cwd").mkdir()
+    for name, content in case.files.items():
+        data = content.encode() if isinstance(content, str) else content
+        (work / "cwd" / name).write_bytes(data)
+    prompt = case.prompt.replace("{cwd}", str(work / "cwd"))
     with _ENV_LOCK:
         os.environ["RUNWAY_DB_PATH"] = str(db_path)
         os.environ["RUNWAY_FOLLOW_UP_DAYS"] = str(case.follow_up_days)
@@ -245,7 +260,7 @@ def _run_case(case: Case, model: str | None) -> Result:
     command = [
         "claude",
         "-p",
-        case.prompt,
+        prompt,
         "--plugin-dir",
         str(PLUGIN),
         "--mcp-config",
@@ -286,7 +301,7 @@ def _run_case(case: Case, model: str | None) -> Result:
     with _ENV_LOCK:
         os.environ["RUNWAY_DB_PATH"] = str(db_path)
         os.environ["RUNWAY_FOLLOW_UP_DAYS"] = str(case.follow_up_days)
-        run = Run(reply, calls, cost, turns, error, before, Db())
+        run = Run(reply, calls, cost, turns, error, before, Db(), cwd=work / "cwd")
         for description, check in case.checks:
             try:
                 ok = bool(check(run))
