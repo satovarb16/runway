@@ -21,6 +21,7 @@ and country matching work, is in [How it works](../how-it-works.md).
 | `list_resume_versions` | Working — lists saved resume versions, newest first |
 | `set_work_authorization` | Working — declares the countries you may legally work in, or adds or removes one |
 | `get_work_authorization` | Working — reads back the countries you declared |
+| `skill_gaps` | Working — the skills your saved jobs most often found missing, overall, by outcome or by month |
 | `job_stats` | Working — counts, weekly applications, interview rate, time to reply, what's overdue |
 | `show_dashboard` | Working — shows those numbers as a page: in the chat in Claude Desktop, and as an offline HTML file |
 | `set_general_resume` | Working — pins which general resume jobs are scored against |
@@ -73,7 +74,7 @@ The general resume is selected so it was never written for the job being analyze
 recently saved version with no `job_id`, or — if every version is tailored to some job — the
 most recent root version, excluding any tailored to the job you're analyzing now.
 
-### `save_job_analysis(title: str, company: str, country: str, id: str | None = None, url: str | None = None, custom_title: str | None = None, jd_text: str | None = None, score: int | None = None, recommendation: str | None = None, notes: str | None = None) -> SaveJobResult`
+### `save_job_analysis(title: str, company: str, country: str, id: str | None = None, url: str | None = None, custom_title: str | None = None, jd_text: str | None = None, score: int | None = None, recommendation: str | None = None, notes: str | None = None, matched_skills: list[str] | None = None, missing_skills: list[str] | None = None, required_missing: list[str] | None = None, scored_by: str | None = None) -> SaveJobResult`
 
 Persists an analyzed job record. At least one of `url` or `custom_title` is required — that's
 how you (or Claude) find the record again later. Resolution order: `id` given → updates that
@@ -98,10 +99,20 @@ saved one, ignoring case, punctuation and suffixes like "Inc." or "GmbH", comes 
 `possible_duplicate_id` and a message, so Claude asks whether it's the same job. Saving without a `url` returns a `message` reminding you the `custom_title` is now the
 only handle to this record — worth surfacing to the user, since they'll need to recall it.
 
+**The analysis as data (0.7.0).** `matched_skills` and `missing_skills` are the analysis's
+lists; `required_missing` names the missing ones the posting requires (added to the missing
+list if absent). Each list given replaces that list for the job; an omitted one is kept.
+Skills are stored as written and counted by a normalized key, so "K8s" and "Kubernetes" are
+one skill. `scored_by` is the model that produced the score; whenever a score or
+recommendation is given, it's stored with the server's rubric version and added to the job's
+score history, so re-scoring never overwrites the earlier score.
+
 ### `get_job(id: str | None = None, url: str | None = None, custom_title: str | None = None, include_description: bool = False) -> GetJobResult`
 
 Retrieves one job by exactly one of `id`, `url`, or `custom_title`, with its dated `timeline`
-(oldest first). `has_description` is always
+(oldest first), its `skills` (`matched`, and `missing` with `required`), and its
+`score_history` (every score, with `scored_by` and `rubric_version`; `null` means unknown,
+from before 0.7.0). `has_description` is always
 present so you can tell a description exists without paying to load it; pass
 `include_description=True` to get the full pasted text back in `description`. Also returns the
 linked resume version **summaries** (no content) — this is the headline query: "did I apply to
@@ -135,7 +146,9 @@ Filters, all combinable:
 | `stale_for_days` | still `applied` or `interviewing`, and no event for N days |
 
 `sort_by` is `"analyzed_at"` (default, newest saved first), `"score"` (best first, unscored
-last) or `"last_activity_at"` (most recent event first). Job records never include the full
+last) or `"last_activity_at"` (most recent event first). `mixed_rubrics: true` means the
+scored jobs on the page come from different rubric versions (or from before 0.7.0), so their
+scores aren't one measurement. Job records never include the full
 pasted description (`jd_text`); only `get_job(include_description=True)` returns it.
 
 ### `set_application_status(status: str, id: str | None = None, url: str | None = None, notes: str | None = None, occurred_at: str | None = None) -> SetStatusResult`
@@ -241,6 +254,17 @@ immediately rather than causing a silent false warning later.
 Read-only. The countries you've declared, as you wrote them and as matched, with the date of
 the last change. `declared=false` means you never declared any (so `analyze_job` would
 refuse); `declared=true` with an empty list means "authorized nowhere".
+
+### `skill_gaps(since=None, status=None, title=None, has_applied=None, group_by="none", limit=10) -> SkillGapsResult`
+
+Read-only. The skills most often missing from your resume across saved jobs: for each, how
+many jobs missed it (`missing_in`), how many of those required it (`required_in`), and the
+share of the group. Filters work as in `list_jobs`. `group_by` is `"none"`, `"outcome"`
+(`rejected`; `reached_interview`, ever interviewing or an offer; `no_answer_yet`, applied and
+neither) or `"month"` (month the job was saved). Each group carries its job count and
+`small_sample: true` under 5 jobs. `jobs_with_skills` vs. `jobs_considered` shows how many
+jobs have skill data (those saved before 0.7.0 don't). The server returns counts only; it
+never says a skill caused an outcome.
 
 ### `job_stats() -> JobStats`
 

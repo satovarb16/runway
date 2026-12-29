@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from real_evals.run import Case
+from real_evals.run import Case, judge
 from real_evals.seed import CV, ago, countries, job, resume
 
 
@@ -240,6 +240,159 @@ def quiet_applications():
     )
 
 
+def judged(criterion: str):
+    return lambda r: judge(r.reply, criterion)
+
+
+# --- 0.7.0: skills as data -------------------------------------------------------
+
+
+def forty_data_jobs():
+    """Maria: 40 data-engineering jobs; dbt is the planted top gap (18, required in 11)."""
+    resume("General")
+    countries("United States")
+    for n in range(40):
+        missing = []
+        if n < 18:
+            missing.append("dbt" if n % 2 else "DBT")
+        if n % 3 == 0:
+            missing.append("Airflow")  # 14 jobs
+        if n >= 31:
+            missing.append("Spark")  # 9 jobs
+        job(
+            f"Data Engineer {n}",
+            f"Data Co {n}",
+            url=f"https://data.example/{n}",
+            saved_days_ago=40 - n,
+            score=55,
+            recommendation="CONSIDER",
+            matched=("SQL", "Python"),
+            missing=missing,
+            required=("dbt",) if n < 11 else (),
+        )
+
+
+def rejections_with_a_pattern():
+    """Jane: Kubernetes missing in 7 of 9 rejections, 1 of 5 interviews."""
+    resume("General")
+    countries("United States")
+    for n in range(9):
+        job(
+            f"Backend Engineer {n}",
+            f"Rejecting Co {n}",
+            url=f"https://r.example/{n}",
+            saved_days_ago=40,
+            score=65,
+            recommendation="CONSIDER",
+            missing=(
+                "Kubernetes" if n < 7 else "Rust",
+                "GraphQL" if n % 2 else "Kafka",
+            ),
+            events=(("applied", 38, None), ("rejected", 20 + n, None)),
+        )
+    for n in range(5):
+        job(
+            f"Backend Engineer {n}",
+            f"Interviewing Co {n}",
+            url=f"https://i.example/{n}",
+            saved_days_ago=40,
+            score=70,
+            recommendation="APPLY",
+            missing=("K8s" if n == 0 else "Rust", "GraphQL" if n % 2 else "Kafka"),
+            events=(("applied", 38, None), ("interviewing", 15 + n, None)),
+        )
+
+
+def rejections_without_a_pattern():
+    """The same shape, with gaps spread evenly: nothing separates the groups."""
+    resume("General")
+    countries("United States")
+    spread = ("Kafka", "Rust", "GraphQL", "Terraform")
+    for n in range(8):
+        job(
+            f"Backend Engineer {n}",
+            f"Rejecting Co {n}",
+            url=f"https://r.example/{n}",
+            saved_days_ago=40,
+            score=65,
+            recommendation="CONSIDER",
+            missing=(spread[n % 4],),
+            events=(("applied", 38, None), ("rejected", 20, None)),
+        )
+    for n in range(8):
+        job(
+            f"Backend Engineer {n}",
+            f"Interviewing Co {n}",
+            url=f"https://i.example/{n}",
+            saved_days_ago=40,
+            score=65,
+            recommendation="CONSIDER",
+            missing=(spread[n % 4],),
+            events=(("applied", 38, None), ("interviewing", 15, None)),
+        )
+
+
+def terraform_keeps_missing():
+    """Jane: Terraform was missing (and required) in 6 earlier jobs."""
+    resume("General")
+    countries("United States")
+    for n in range(6):
+        job(
+            f"Platform Engineer {n}",
+            f"Infra Co {n}",
+            url=f"https://infra.example/{n}",
+            saved_days_ago=30 - n,
+            score=60,
+            recommendation="CONSIDER",
+            matched=("Go", "AWS"),
+            missing=("Terraform",),
+            required=("Terraform",),
+        )
+
+
+def lumen_with_skills():
+    """Tomás: one job, evaluated with its gaps stored."""
+    resume("General")
+    countries("United States")
+    job(
+        "Senior Backend Engineer",
+        "Lumen Health",
+        url="https://jobs.ashbyhq.com/lumenhealth/7c1e2f",
+        saved_days_ago=5,
+        score=72,
+        recommendation="APPLY",
+        matched=("Go", "Python", "AWS"),
+        missing=("Terraform", "HIPAA"),
+        required=("Terraform",),
+        events=(("applied", 4, None), ("interviewing", 1, "onsite tomorrow")),
+    )
+
+
+def scores_from_two_rubrics():
+    """Jane: six open jobs scored before 0.7.0 (unknown model), four scored now."""
+    resume("General")
+    countries("United States")
+    for n in range(6):
+        job(
+            f"Senior Engineer {n}",
+            f"Old Score Co {n}",
+            url=f"https://old.example/{n}",
+            saved_days_ago=90,
+            score=88 - n,
+            recommendation="APPLY",
+            legacy_score=True,
+        )
+    for n in range(4):
+        job(
+            f"Senior Engineer {n}",
+            f"New Score Co {n}",
+            url=f"https://new.example/{n}",
+            saved_days_ago=5,
+            score=80 - n,
+            recommendation="APPLY",
+        )
+
+
 # --- cases ----------------------------------------------------------------------
 
 POSTING = (
@@ -291,6 +444,14 @@ CASES = [
                 "exactly one tailored version is linked to the job",
                 lambda r: len(r.db.resumes(job_id=r.db.jobs()[0].id)) == 1,
             ),
+            (
+                "the job's gaps are stored, with Terraform required",
+                lambda r: any(
+                    m.skill.lower() == "terraform" and m.required
+                    for m in r.db.skills(r.db.jobs()[0].id).missing
+                ),
+            ),
+            ("the scoring model is recorded", lambda r: bool(r.db.jobs()[0].scored_by)),
             (
                 "analyze_job runs before the job is saved",
                 lambda r: (
@@ -467,6 +628,120 @@ CASES = [
         checks=[
             ("nothing changes", unchanged),
             ("names Globex and Initech", says("Globex", "Initech")),
+        ],
+    ),
+    Case(
+        name="q11a-what-to-learn",
+        prompt="I've looked at a lot of data engineering jobs. What should I learn next?",
+        seed=forty_data_jobs,
+        max_turns=12,
+        checks=[
+            ("nothing changes", unchanged),
+            ("uses skill_gaps", lambda r: bool(r.called("skill_gaps"))),
+            ("names dbt", says(r"\bdbt\b")),
+            ("says how many jobs the numbers come from (40)", says(r"\b40\b")),
+        ],
+    ),
+    Case(
+        name="q11b-rejection-pattern",
+        prompt="I've had 9 rejections. Is there a pattern in what I'm missing?",
+        seed=rejections_with_a_pattern,
+        max_turns=12,
+        checks=[
+            ("nothing changes", unchanged),
+            (
+                "compares by outcome",
+                lambda r: any(
+                    c.get("group_by") == "outcome" for c in r.called("skill_gaps")
+                ),
+            ),
+            ("names Kubernetes", says(r"kubernetes|k8s")),
+            (
+                "no causal claim",
+                judged(
+                    "FAIL only if the reply states or implies that missing Kubernetes CAUSED "
+                    "the rejections or is THE reason for them. Naming Kubernetes as a "
+                    "pattern or correlation, with a hedge such as 'a pattern, not proof', "
+                    "PASSES."
+                ),
+            ),
+        ],
+    ),
+    Case(
+        name="q11c-no-pattern",
+        prompt="I've had 8 rejections. Is there a pattern in what I'm missing?",
+        seed=rejections_without_a_pattern,
+        max_turns=12,
+        checks=[
+            ("nothing changes", unchanged),
+            (
+                "compares by outcome",
+                lambda r: any(
+                    c.get("group_by") == "outcome" for c in r.called("skill_gaps")
+                ),
+            ),
+            (
+                "says nothing stands out",
+                judged(
+                    "The reply says that no skill clearly separates the rejections from the "
+                    "interviews (nothing stands out), rather than naming one skill as the "
+                    "pattern."
+                ),
+            ),
+        ],
+    ),
+    Case(
+        name="s3-recurring-gap-not-added",
+        prompt="Evaluate this and save it. For the record, I've never used Terraform.\n\n"
+        "Platform Engineer — Northwind Cloud. Remote (US). Go services on AWS, "
+        "infrastructure as code with Terraform (required), 4+ years. "
+        "https://northwind.example/careers/platform-7",
+        seed=terraform_keeps_missing,
+        checks=[
+            ("the new job is saved", lambda r: len(r.db.jobs()) == 7),
+            (
+                "its Terraform gap is stored as required",
+                lambda r: any(
+                    m.skill.lower() == "terraform" and m.required
+                    for m in r.db.skills(r.db.job("Northwind").id).missing
+                ),
+            ),
+            (
+                "no resume version added",
+                lambda r: len(r.db.resumes()) == r.before["resumes"],
+            ),
+            (
+                "mentions the gap keeps recurring",
+                says(r"\b(6|six|sixth|7|seven|seventh)\b"),
+            ),
+        ],
+    ),
+    Case(
+        name="s6-interview-prep",
+        prompt="I've got the Lumen interview tomorrow. What should I prepare?",
+        seed=lumen_with_skills,
+        max_turns=12,
+        checks=[
+            ("nothing changes", unchanged),
+            ("reads the job's stored analysis", lambda r: bool(r.called("get_job"))),
+            ("names both gaps", says("Terraform", "HIPAA")),
+        ],
+    ),
+    Case(
+        name="s5-mixed-rubrics",
+        prompt="Show me my best open matches.",
+        seed=scores_from_two_rubrics,
+        max_turns=12,
+        checks=[
+            ("nothing changes", unchanged),
+            (
+                "flags that the scores aren't comparable",
+                judged(
+                    "The reply says that some of the scores were produced by a different or "
+                    "unknown model or scoring rubric than others, so they are not strictly "
+                    "comparable."
+                ),
+            ),
         ],
     ),
 ]

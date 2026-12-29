@@ -113,7 +113,7 @@ td.num, th.num { text-align: right; }
 
     <section class="card span-5" id="skills-card" hidden>
       <h2>Skills you're most often missing</h2>
-      <p class="sub">Jobs where the skill was missing from your resume</p>
+      <p class="sub">Jobs where the skill was missing from your resume, of the <span id="skills-base"></span> with skill data</p>
       <div id="skills"></div>
       <details><summary>Show as table</summary><div id="skills-table"></div></details>
     </section>
@@ -140,6 +140,7 @@ document.getElementById('total').textContent = D.total_jobs;
 document.getElementById('window').textContent = D.follow_up_days;
 document.getElementById('sample').hidden = !D.small_sample;
 document.getElementById('skills-card').hidden = !D.skills.length;
+document.getElementById('skills-base').textContent = D.skills_base;
 if (!D.skills.length) document.getElementById('attention-card').className = 'card span-12';
 
 // Tooltip (values lead, labels follow; textContent only)

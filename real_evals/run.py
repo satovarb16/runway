@@ -18,6 +18,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -63,6 +64,11 @@ class Db:
         from tools.jobs_store import get_job
 
         return get_job(id=job_id).timeline
+
+    def skills(self, job_id: str):
+        from tools.jobs_store import get_job
+
+        return get_job(id=job_id).skills
 
     def has_description(self, job_id: str) -> bool:
         from tools.jobs_store import get_job
@@ -111,6 +117,48 @@ class Run:
 
     def unchanged(self) -> bool:
         return self.db.snapshot() == self.before
+
+
+def judge(reply: str, criterion: str, model: str = "sonnet", votes: int = 3) -> bool:
+    """Claude as a grader: does `reply` meet `criterion`? Majority of `votes`.
+
+    Only for what a pattern can't check (a hedge, "nothing stands out"). A
+    grader that fails good answers misleads as much as one that passes bad
+    ones: Haiku was tried first and failed one in three plainly passing
+    replies (Dec 2026), hence Sonnet and a majority vote.
+    """
+    if not reply.strip():
+        return False
+    prompt = (
+        "You grade one reply from an assistant against one criterion. Read the whole "
+        "reply. Answer with exactly PASS or FAIL on the first line, then one sentence "
+        f"why.\n\nCriterion: {criterion}\n\nReply:\n<<<\n{reply}\n>>>"
+    )
+    command = [
+        "claude",
+        "-p",
+        prompt,
+        "--model",
+        model,
+        "--max-turns",
+        "1",
+        "--strict-mcp-config",
+        "--tools",
+        "",
+    ]
+    passes = 0
+    for _ in range(votes):
+        done = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            cwd=tempfile.gettempdir(),
+            stdin=subprocess.DEVNULL,
+        )
+        first_line = (done.stdout.strip().splitlines() or [""])[0]
+        passes += re.sub(r"[^A-Z]", "", first_line.upper()).startswith("PASS")
+    return passes * 2 > votes
 
 
 @dataclass

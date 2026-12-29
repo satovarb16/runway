@@ -65,7 +65,7 @@ _DEFAULT_DB_PATH: Path = Path.home() / ".config" / "runway-mcp" / "runway.db"
 # (set by the plugin's `db_path` user setting) may override it.
 _DB_PATH: Path = _DEFAULT_DB_PATH
 _DB_PATH_ENV = "RUNWAY_DB_PATH"
-_SCHEMA_VERSION: int = 7
+_SCHEMA_VERSION: int = 8
 _BUSY_TIMEOUT_MS: int = 10_000
 
 _JOBS_JSON_NAME = "jobs.json"
@@ -313,6 +313,71 @@ def _backfill_status_events(conn: sqlite3.Connection) -> None:
             )
 
 
+# One row per skill a job's analysis matched or found missing (0.7.0). `skill`
+# is as Claude wrote it; `skill_key` is the normalized form used for counting
+# (tools/skills.py), so "K8s" and "Kubernetes" count as one. Replaced as a
+# whole per job and kind on every save that passes that list.
+_JOB_SKILLS_TABLE = """
+    CREATE TABLE IF NOT EXISTS job_skills (
+        job_id    TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        skill     TEXT NOT NULL,
+        skill_key TEXT NOT NULL,
+        kind      TEXT NOT NULL CHECK (kind IN ('matched', 'missing')),
+        required  INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (job_id, skill_key, kind)
+    )
+"""
+_JOB_SKILLS_INDEX = (
+    "CREATE INDEX IF NOT EXISTS idx_job_skills_key ON job_skills(skill_key, kind)"
+)
+
+# Every score a job has had, newest last (0.7.0). Re-scoring with a newer
+# model or rubric adds a row; nothing is overwritten. jobs.score stays the
+# current one, for cheap filters and sorting.
+_SCORE_HISTORY_TABLE = """
+    CREATE TABLE IF NOT EXISTS score_history (
+        id             TEXT PRIMARY KEY,
+        job_id         TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+        score          INTEGER,
+        recommendation TEXT,
+        scored_by      TEXT,
+        rubric_version INTEGER,
+        scored_at      TEXT NOT NULL
+    )
+"""
+_SCORE_HISTORY_INDEX = "CREATE INDEX IF NOT EXISTS idx_score_history_job ON score_history(job_id, scored_at)"
+
+
+def _add_scoring_columns(conn: sqlite3.Connection) -> None:
+    """jobs.scored_by and jobs.rubric_version, then history for existing scores.
+
+    Scores saved before 0.7.0 get one history row with scored_by and
+    rubric_version NULL: the model and rubric are unknown, and saying so is
+    better than guessing.
+    """
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info('jobs')")}
+    if "scored_by" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN scored_by TEXT")
+    if "rubric_version" not in columns:
+        conn.execute("ALTER TABLE jobs ADD COLUMN rubric_version INTEGER")
+    for row in conn.execute(
+        "SELECT id, score, recommendation, analyzed_at FROM jobs "
+        "WHERE (score IS NOT NULL OR recommendation IS NOT NULL) "
+        "AND id NOT IN (SELECT job_id FROM score_history)"
+    ).fetchall():
+        conn.execute(
+            "INSERT INTO score_history (id, job_id, score, recommendation, scored_by, "
+            "rubric_version, scored_at) VALUES (?, ?, ?, ?, NULL, NULL, ?)",
+            (
+                uuid.uuid4().hex,
+                row["id"],
+                row["score"],
+                row["recommendation"],
+                row["analyzed_at"],
+            ),
+        )
+
+
 # schema version -> steps that carry a database from version-1 to it. A step
 # is either a SQL string or a callable taking the open connection, for the
 # cases SQL alone cannot express idempotently.
@@ -340,6 +405,13 @@ _UPGRADES: dict[int, tuple[_UpgradeStep, ...]] = {
         _add_url_key_column,
         _URL_KEY_INDEX,
     ),
+    8: (
+        _JOB_SKILLS_TABLE,
+        _JOB_SKILLS_INDEX,
+        _SCORE_HISTORY_TABLE,
+        _SCORE_HISTORY_INDEX,
+        _add_scoring_columns,
+    ),
 }
 
 _SCHEMA_STATEMENTS: list[str] = [
@@ -357,7 +429,9 @@ _SCHEMA_STATEMENTS: list[str] = [
         notes          TEXT,
         status_notes   TEXT,
         analyzed_at    TEXT NOT NULL,
-        url_key        TEXT
+        url_key        TEXT,
+        scored_by      TEXT,
+        rubric_version INTEGER
     )
     """,
     """
@@ -390,6 +464,10 @@ _SCHEMA_STATEMENTS: list[str] = [
     _STATUS_EVENTS_TABLE,
     _STATUS_EVENTS_INDEX,
     _URL_KEY_INDEX,
+    _JOB_SKILLS_TABLE,
+    _JOB_SKILLS_INDEX,
+    _SCORE_HISTORY_TABLE,
+    _SCORE_HISTORY_INDEX,
     "CREATE INDEX idx_jobs_status_score ON jobs(status, score DESC)",
     "CREATE INDEX idx_jobs_analyzed_at ON jobs(analyzed_at DESC)",
     "CREATE INDEX idx_resume_versions_job_id ON resume_versions(job_id)",
@@ -842,6 +920,7 @@ def _ensure_schema(conn: sqlite3.Connection, db_path: Path) -> None:
         _migrate_legacy_stores(conn, db_path)
         _backfill_status_events(conn)
         _fill_url_keys(conn)
+        _add_scoring_columns(conn)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

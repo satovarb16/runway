@@ -21,8 +21,10 @@ description: Assess a job posting against the user's resume, save it to Runway, 
 5. **Score it yourself**, following the `scoring_guide` it returns:
    - a short table of requirements against evidence from the resume;
    - a score from 0 to 100 and APPLY, CONSIDER or SKIP;
-   - the work-authorization result in plain words.
-6. **Ask before saving:** "Save this to Runway?". If the user already asked you to save ("save it if it's good", "save everything"), that is the yes: save without asking again, and say what you saved. On yes, call `save_job_analysis` with the full posting text as `jd_text`, the score, recommendation and a short note. If there's no URL, agree a short `custom_title` and tell the user it's how to find the job later.
+   - the work-authorization result in plain words;
+   - the lists you'll save: matched skills, missing skills, and which missing ones the posting requires. Short names, one skill per item.
+   - **Recurring gaps.** Call `skill_gaps(limit=30)` once. If one of this job's missing skills was missing in 3 or more earlier jobs, say so ("Terraform is missing for the sixth time") and ask: is it something they don't have yet, or something they have that isn't on the resume? If they have it, offer to add it to the general resume as a new version, from what they tell you about using it. Never add it without that confirmation.
+6. **Ask before saving:** "Save this to Runway?". If the user already asked you to save ("save it if it's good", "save everything"), that is the yes: save without asking again, and say what you saved. On yes, call `save_job_analysis` with the full posting text as `jd_text`, the score, recommendation, a short note, `matched_skills`, `missing_skills`, `required_missing`, and `scored_by` (your model id). If there's no URL, agree a short `custom_title` and tell the user it's how to find the job later.
 7. **Tailoring is opt-in.** Offer it only for APPLY or CONSIDER.
    - Never add a skill or experience the user hasn't confirmed having. If the posting asks for something missing, ask them.
    - **Finish the text before saving it.** Draft it, check it against the CV and the posting, and write it to a Markdown file the user can send. Then read the file back once and make every wording fix now.

@@ -66,6 +66,15 @@ PR for it is open and green:
   branch → Publish. Wait for `publish` and `desktop-extension` to go green.
 - [ ] **Merge the PR** into `master` only after PyPI has 0.6.1.
 
+## Release 0.7.0 (ready after 0.6.1 is merged)
+
+Skills as data: `skill_gaps`, each job's matched and missing skills, `scored_by` and
+`rubric_version` on every score with a full score history, the dashboard's missing-skills
+panel. 495 tests; real-server evals 19/19. Built on top of 0.6.1, so release 0.6.1 first.
+
+- [ ] After 0.6.1 is published and PR #61 merged: open the 0.7.0 PR, publish `v0.7.0`
+  from Releases with the branch as target, then merge.
+
 ## Skipped on purpose
 
 - **0.4.1 and 0.5.0 are never published separately.** 0.6.0 contains both. Nothing to do.

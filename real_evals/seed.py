@@ -46,10 +46,17 @@ def job(
     recommendation: str | None = None,
     notes: str | None = None,
     custom_title: str | None = None,
+    missing: tuple[str, ...] | list[str] = (),
+    matched: tuple[str, ...] | list[str] = (),
+    required: tuple[str, ...] | list[str] = (),
+    scored_by: str | None = "claude-seed",
+    legacy_score: bool = False,
 ) -> str:
     """Save a job as if it was saved `saved_days_ago` days ago, then log `events`.
 
     events: (status, days_ago, note) in the order they happened.
+    missing / matched / required: the analysis's skill lists (0.7.0).
+    legacy_score: make the score look saved before 0.7.0 (model and rubric unknown).
     """
     saved = save_job_analysis(
         title=title,
@@ -60,8 +67,22 @@ def job(
         score=score,
         recommendation=recommendation,
         notes=notes,
+        matched_skills=list(matched) or None,
+        missing_skills=list(missing) or None,
+        required_missing=list(required) or None,
+        scored_by=scored_by if score is not None else None,
     )
     assert saved.success, saved.message
+    if legacy_score:
+        with connect(write=True) as conn:
+            conn.execute(
+                "UPDATE jobs SET scored_by = NULL, rubric_version = NULL WHERE id = ?",
+                (saved.id,),
+            )
+            conn.execute(
+                "UPDATE score_history SET scored_by = NULL, rubric_version = NULL WHERE job_id = ?",
+                (saved.id,),
+            )
     with connect(write=True) as conn:
         conn.execute(
             "UPDATE status_events SET occurred_at = ? WHERE job_id = ? AND source = 'saved'",

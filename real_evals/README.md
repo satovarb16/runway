@@ -7,7 +7,9 @@ PyPI release), pointed at a fresh database seeded for that case. After the run i
 
 1. **the database**, through Runway's own functions (the memory is the product);
 2. the **tool calls** Claude made;
-3. the **reply**, leniently (names that must appear, not wording).
+3. the **reply**, leniently (names that must appear, not wording). Where a pattern can't
+   judge it ("makes no causal claim", "says nothing stands out"), a Sonnet grader votes three
+   times; each such criterion was tested against a planted bad reply.
 
 ```bash
 uv run --extra dev python -m real_evals.run                 # all cases, 2 at a time
@@ -37,3 +39,4 @@ own its database.
 |---|---|---|---|---|---|
 | 2026-12-29 | 0.6.0 | default | 13/13 | $2.17 | First run. Found that the default `list_jobs` call failed schema validation in every real session (Claude recovered by re-asking with `fields="full"`); 10 such re-fetches. |
 | 2026-12-29 | 0.6.1 | default | 13/13 | $2.04 | After the fix, `has_applied`, and the leaner review skill: tool calls 73 → 60, full re-fetches 10 → 1. s2 re-run with the strict "exactly one tailored version" check: passes once the cloud-only `SendUserFile` tool is hidden, as it is for users. |
+| 2026-12-29 | 0.7.0 | default | 19/19 | $3.18 + judge | The 13 earlier cases plus 6 for skills as data: what to learn (dbt planted in 40 jobs), a rejection pattern without a causal claim, no pattern, a recurring gap the user doesn't have (no resume edit), interview prep, mixed rubrics. Three checks use a Sonnet judge (majority of 3); Haiku was tried first and failed good replies. |

@@ -29,7 +29,7 @@ This is the product's contract. Each phase moves rows from ❌ to ✅, and each 
 | Q8 | "Which **staff** roles did I apply to?" | ✅ 0.6.0 (`title`, `query`) | 3 |
 | Q9 | "How's my search going?" (numbers, plus a simple dashboard) | ✅ 0.6.0 (`job_stats`, `show_dashboard`) | 3 |
 | Q10 | "Did I already save this job?" (LinkedIn vs. careers page) | ✅ 0.6.0 (URL keys, duplicate hint) | 3 |
-| Q11 | "Which skill keeps costing me jobs? What should I learn?" | ❌ lives in free-text notes | 4 |
+| Q11 | "Which skill keeps costing me jobs? What should I learn?" | ✅ 0.7.0 (`skill_gaps`, real-server evals q11a–c) | 4 |
 | Q12 | "Show me the file I actually sent Lumen." | ❌ only Claude's draft text | 5 |
 | Q13 | "Give me all of it as a spreadsheet." / "I'm switching laptops." | ❌ | 5 |
 

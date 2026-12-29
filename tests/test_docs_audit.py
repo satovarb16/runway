@@ -49,6 +49,7 @@ from tools.resumes import (
     set_general_resume,
 )
 from tools.status import runway_status
+from tools.skills import skill_gaps
 from tools.stats import job_stats, show_dashboard
 from tools.work_auth import get_work_authorization, set_work_authorization
 
@@ -86,6 +87,7 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "set_general_resume": set_general_resume,
     "runway_status": runway_status,
     "job_stats": job_stats,
+    "skill_gaps": skill_gaps,
     "show_dashboard": show_dashboard,
 }
 

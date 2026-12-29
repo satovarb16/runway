@@ -207,7 +207,7 @@ def test_renders_without_errors(db_path, scheme, jobs):
     assert errors == []
     assert info["tiles"] == 5 and info["bars"] == 8
     assert info["applied"] == str(jobs)
-    assert info["skills_visible"] is False  # until 0.7.0
+    assert info["skills_visible"] is False  # these jobs were saved without skill data
     assert info["imgs"] == 0  # the hostile name never became an element
     if jobs == 0:
         assert "Nothing is overdue" in info["attention_text"]
@@ -339,3 +339,34 @@ def test_inside_a_chat_the_page_draws_the_tool_result(db_path, tmp_path):
     assert errors == []
     assert seen[:2] == ["ui/initialize", "ui/notifications/initialized"]
     assert tiles == 5 and hero == "3"
+
+
+def test_the_missing_skills_panel_shows_once_jobs_have_skill_data(db_path):
+    playwright = pytest.importorskip("playwright.sync_api")
+    for n in range(6):
+        job = save_job_analysis(
+            title=f"Engineer {n}",
+            company=f"C{n}",
+            country="US",
+            url=f"https://s.test/{n}",
+            missing_skills=["Terraform"] + (["Kafka"] if n < 2 else []),
+        ).id
+        _log(job, "applied", 10 + n)
+    stats = job_stats()
+    assert [s.skill for s in stats.top_missing_skills] == ["Terraform", "Kafka"]
+    assert stats.jobs_with_skills == 6
+    data = dashboard_data(stats)
+    assert (
+        data["skills"][0] == {"skill": "Terraform", "n": 6} and data["skills_base"] == 6
+    )
+    page_path = Path(show_dashboard().path)
+    with playwright.sync_playwright() as p:
+        browser = p.chromium.launch(
+            executable_path=os.environ.get("RUNWAY_CHROMIUM") or None
+        )
+        page = browser.new_page()
+        page.goto(page_path.as_uri())
+        visible = page.locator("#skills-card").is_visible()
+        text = page.locator("#skills-card").inner_text()
+        browser.close()
+    assert visible and "Terraform" in text and "of the 6 with skill data" in text

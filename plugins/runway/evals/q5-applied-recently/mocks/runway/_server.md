@@ -1,6 +1,6 @@
 ---
 type: agent
-tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization, job_stats, get_work_authorization, show_dashboard]
+tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization, job_stats, skill_gaps, get_work_authorization, show_dashboard]
 abort_when: Never. Return errors as the real server would.
 ---
 
@@ -25,6 +25,12 @@ Rules the real server follows:
   possibly_ghosted), all consistent with the starting data.
 - show_dashboard returns success and path "/home/user/.config/runway-mcp/dashboard.html"
   plus the same stats.
+- skill_gaps(since, status, title, has_applied, group_by none|outcome|month, limit) returns
+  jobs_considered, jobs_with_skills and groups [{group, jobs, small_sample (under 5),
+  skills [{skill, missing_in, required_in, share}]}], counted from each job's stored
+  missing skills (none for jobs without skill data). save_job_analysis accepts
+  matched_skills, missing_skills, required_missing and scored_by; get_job returns skills
+  {matched, missing [{skill, required}]} and score_history.
 - set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns

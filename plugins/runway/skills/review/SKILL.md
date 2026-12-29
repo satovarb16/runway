@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review the user's job search in Runway and say what needs attention. Use when the user asks what to follow up on, for a weekly review, how their search is going, for their stats or a dashboard, or what they are still waiting on.
+description: Review the user's job search in Runway. Use when the user asks what to follow up on, for a weekly review, how their search is going, for stats or a dashboard, what they are waiting on, what they should learn next, why they keep getting rejected, or whether their scores are comparable.
 ---
 
 # Runway: review
@@ -16,8 +16,14 @@ description: Review the user's job search in Runway and say what needs attention
    - **Possibly ghosted:** more than 3×N days quiet.
    For each job: title, company, status, days quiet.
 5. For "how's my search going", the `job_stats` result from step 1 is enough: applications per week, interview rate, median days to a reply. If `small_sample` is true, say the rates are early. Then offer: "Want to see it as a dashboard?" On yes, call `show_dashboard`. Where the chat can show it (Claude Desktop), it appears in the conversation; otherwise open the file it returns, or give the path.
-6. **Suggest, never apply.** For example: "Mark these 3 as `ghosted`?". Change statuses only after an explicit yes, and only the jobs they agreed to.
-7. If asked, draft a short follow-up message for one job. Runway stores nothing for this.
+6. **Patterns across jobs.** For "what should I learn next?" call `skill_gaps` (filter by `title` if they're aiming at one kind of role). For "why do I keep getting rejected?" call `skill_gaps(group_by="outcome")` and compare `rejected` with `reached_interview`.
+   - Always say how many jobs the numbers come from (`jobs_with_skills`), and that jobs saved before 0.7.0 have no skill data.
+   - If a group has `small_sample: true`, say the numbers are early.
+   - **Counts, not causes.** "Kubernetes was missing in 7 of 9 rejections but 1 of 5 interviews" is a pattern worth acting on, never proof of why. If nothing separates the groups clearly, say nothing stands out.
+   - "Missing" means missing from the resume. Ask whether a top gap is a skill to learn or one to add to the resume.
+   - When comparing or ranking by score and `list_jobs` returns `mixed_rubrics: true`, say the scores come from different models or rubrics before showing the ranking, and offer to re-score the older ones from their saved posting text (`get_job(include_description=true)`, then `save_job_analysis` with the job's `id`).
+7. **Suggest, never apply.** For example: "Mark these 3 as `ghosted`?". Change statuses only after an explicit yes, and only the jobs they agreed to.
+8. If asked, draft a short follow-up message for one job. Runway stores nothing for this.
 
 ## Never
 
