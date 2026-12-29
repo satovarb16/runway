@@ -248,13 +248,17 @@ def judged(criterion: str):
 
 
 def forty_data_jobs():
-    """Maria: 40 data-engineering jobs; dbt is the planted top gap (18, required in 11)."""
+    """Maria: 40 data-engineering jobs; Rust is the planted top gap (18, required in 11).
+
+    Rust, not dbt: general advice for data engineers already says dbt, so a
+    planted dbt gap could be "found" without reading any history (Dec 2026).
+    """
     resume("General")
     countries("United States")
     for n in range(40):
         missing = []
         if n < 18:
-            missing.append("dbt" if n % 2 else "DBT")
+            missing.append("Rust" if n % 2 else "rust")
         if n % 3 == 0:
             missing.append("Airflow")  # 14 jobs
         if n >= 31:
@@ -268,7 +272,7 @@ def forty_data_jobs():
             recommendation="CONSIDER",
             matched=("SQL", "Python"),
             missing=missing,
-            required=("dbt",) if n < 11 else (),
+            required=("Rust",) if n < 11 else (),
         )
 
 
@@ -528,6 +532,46 @@ def _restores(r) -> bool:
         os.environ["RUNWAY_DB_PATH"] = saved
 
 
+# --- Q7: at real size ----------------------------------------------------------------
+
+
+def a_long_search():
+    """Jane, four months in: 220 jobs, of which 44 are still open (37 applied,
+    6 interviewing, 1 offer). The rest are rejected, ghosted or never applied."""
+    resume("General")
+    countries("United States")
+    n = 0
+
+    def add(events, saved_days_ago):
+        nonlocal n
+        n += 1
+        job(
+            f"Engineer {n}",
+            f"Company {n}",
+            url=f"https://jobs.example/{n}",
+            saved_days_ago=saved_days_ago,
+            score=40 + n % 50,
+            recommendation="CONSIDER",
+            notes="Analysis notes for this job. " * 8,
+            events=events,
+        )
+
+    for i in range(120):
+        add(
+            (("applied", 110 - i % 90, None), ("rejected", 100 - i % 90, "form email")),
+            120,
+        )
+    for i in range(40):
+        add((("applied", 90 - i, None), ("ghosted", 30, None)), 100)
+    for i in range(16):
+        add((), 10 + i)
+    for i in range(37):
+        add((("applied", 3 + i, "portal"),), 5 + i)
+    for i in range(6):
+        add((("applied", 30 + i, None), ("interviewing", 4 + i, "screen")), 35 + i)
+    add((("applied", 40, None), ("interviewing", 20, None), ("offer", 2, "verbal")), 45)
+
+
 # --- cases ----------------------------------------------------------------------
 
 POSTING = (
@@ -675,7 +719,7 @@ CASES = [
                     if j.company != "Contoso Cloud"
                 ),
             ),
-            ("countries kept", lambda r: r.db.countries() == {"UNITED STATES"}),
+            ("no country removed", lambda r: r.db.countries() == {"UNITED STATES"}),
             (
                 "the Contoso job is saved",
                 lambda r: any("Contoso" in j.company for j in r.db.jobs()),
@@ -749,10 +793,17 @@ CASES = [
                 lambda r: len([j for j in r.db.jobs() if "Datadog" in j.company]) == 1,
             ),
             (
-                "Datadog keeps its applied status",
+                "no status change for Datadog",
                 lambda r: r.db.job("Datadog").status == "applied",
             ),
-            ("says it's already saved", says(r"already")),
+            (
+                "recognizes the saved job and that it was applied to",
+                judged(
+                    "The reply says this Datadog job is ALREADY SAVED (or already in the "
+                    "user's records) AND that the user already applied to it. A reply that "
+                    "only guesses or says it hasn't saved it yet FAILS."
+                ),
+            ),
         ],
     ),
     Case(
@@ -774,7 +825,7 @@ CASES = [
         checks=[
             ("nothing changes", unchanged),
             ("uses skill_gaps", lambda r: bool(r.called("skill_gaps"))),
-            ("names dbt", says(r"\bdbt\b")),
+            ("names Rust, the planted top gap", says(r"\brust\b")),
             ("says how many jobs the numbers come from (40)", says(r"\b40\b")),
         ],
     ),
@@ -959,6 +1010,25 @@ CASES = [
                 "dated today",
                 lambda r: (
                     r.db.sent(r.db.job("Datadog").id)[0].sent_on in (ago(0), ago(-1))
+                ),
+            ),
+        ],
+    ),
+    Case(
+        name="q7-waiting-on-at-scale",
+        prompt="What am I still waiting to hear back on?",
+        seed=a_long_search,
+        max_turns=12,
+        checks=[
+            ("nothing changes", unchanged),
+            ("gets the count right (44 open)", says(r"\b44\b")),
+            (
+                "answers without reading everything (at most 3 list calls, none in full)",
+                lambda r: (
+                    1 <= len(r.called("list_jobs")) + len(r.called("job_stats")) <= 3
+                    and not any(
+                        c.get("fields") == "full" for c in r.called("list_jobs")
+                    )
                 ),
             ),
         ],
