@@ -30,8 +30,8 @@ This is the product's contract. Each phase moves rows from ❌ to ✅, and each 
 | Q9 | "How's my search going?" (numbers, plus a simple dashboard) | ✅ 0.6.0 (`job_stats`, `show_dashboard`) | 3 |
 | Q10 | "Did I already save this job?" (LinkedIn vs. careers page) | ✅ 0.6.0 (URL keys, duplicate hint) | 3 |
 | Q11 | "Which skill keeps costing me jobs? What should I learn?" | ✅ 0.7.0 (`skill_gaps`, real-server evals q11a–c) | 4 |
-| Q12 | "Show me the file I actually sent Lumen." | ❌ only Claude's draft text | 5 |
-| Q13 | "Give me all of it as a spreadsheet." / "I'm switching laptops." | ❌ | 5 |
+| Q12 | "Show me the file I actually sent Lumen." | ✅ 0.8.0 (`record_sent_document`, `export_file`) | 5 |
+| Q13 | "Give me all of it as a spreadsheet." / "I'm switching laptops." | ✅ 0.8.0 (`export_data`, `import_data`) | 5 |
 
 Q11 has the most potential: Claude can't work it out from a single conversation, and it is the most useful thing a search history can tell you.
 

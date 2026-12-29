@@ -45,6 +45,8 @@ it remember.
 | "What should I learn next?" | The skills your saved jobs most often found missing from your resume, and how often they were required |
 | "Why do I keep getting rejected?" | What was missing in the jobs that turned you down vs. the ones that interviewed you: a pattern to act on, never a verdict |
 | "I've got the Lumen interview tomorrow" | What that job asked for and where you fell short, from when you evaluated it |
+| "Show me the file I sent Lumen" | The exact PDF or Word file, as you sent it |
+| "Give me all of it as a spreadsheet" / "I'm switching laptops" | A CSV of your jobs, or a full backup you can restore on the new computer |
 | "I got a Canadian work permit" / "Where can I work?" | Your countries, updated or read back |
 
 ## Install
@@ -106,7 +108,7 @@ Create a `.mcp.json` file in the directory where you run Claude Code:
   "mcpServers": {
     "runway": {
       "command": "uvx",
-      "args": ["--from", "runway-mcp==0.7.0", "runway-mcp"]
+      "args": ["--from", "runway-mcp==0.8.0", "runway-mcp"]
     }
   }
 }
@@ -208,11 +210,24 @@ wherever you pointed the **Database file** setting. Nothing is uploaded anywhere
 Runway server never goes online: when a job link needs opening, Claude does that itself. The
 dashboard is saved next to your data as `dashboard.html`.
 
-- **Back it up or move computers:** copy that one file.
+- **Your real files are kept.** When you give Claude your CV as a PDF or Word file, Runway
+  keeps a copy of that exact file next to the text. When you tell Claude which file you sent
+  for a job, Runway keeps a copy of that too, so months later you can get back the very file
+  that went out, not a reconstruction.
+- **Take it with you.** Ask for a backup and you get one file with everything, your files
+  included. Ask for a spreadsheet and you get a CSV with one row per job. Ask for a report and
+  you get a readable Markdown file. Runway only writes new files, never over existing ones.
+- **Moving to a new computer:** make a backup, copy the file across, install Runway on the new
+  computer, and ask Claude to restore it. Restoring only works into an empty Runway, so it can
+  never mix two histories by accident.
+- **Two computers at once:** don't point both at the same synced file (Dropbox, iCloud,
+  OneDrive). Two copies of Runway writing at once can clash. Use one computer, or move with a
+  backup.
 - **Upgrades keep your data.** New versions update the file automatically the first time they
   run, and only ever add to it.
-- **Resume versions are never deleted.** Deleting a job you saved by mistake removes the job,
-  but any resume you tailored for it stays on file.
+- **Nothing you saved is ever rewritten.** Resume versions and the original files are never
+  changed or deleted. Deleting a job you saved by mistake removes the job and the files you
+  recorded for it, but any resume you tailored for it stays on file.
 
 ## What Runway doesn't do
 

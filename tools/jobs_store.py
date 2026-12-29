@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, model_serializer
 
 from tools._db import connect, _normalize_timestamp
 from tools._urls import url_key
+from tools.files import SentDocumentSummary, sent_documents_for
 from tools.skills import RUBRIC_VERSION, JobSkills, job_skills, replace_skills
 from tools.resumes import ResumeVersionSummary
 
@@ -161,6 +162,7 @@ class GetJobResult(BaseModel):
     timeline: list[StatusEvent] = []  # oldest first
     skills: JobSkills = JobSkills()  # what the analysis matched and found missing
     score_history: list[ScoreRecord] = []  # every score, oldest first
+    sent_documents: list[SentDocumentSummary] = []  # files recorded as sent (0.8.0)
     # "not_found" | "invalid_input" | "corrupt" | "ambiguous" (custom_title
     # matched more than one job — see get_job's docstring)
     error: str | None = None
@@ -207,6 +209,9 @@ class DeleteJobResult(BaseModel):
     # append-only tree survives its pointer.
     unlinked_resume_versions: list[str] = []
     deleted_description: bool = False
+    # Files recorded as sent for this job go with it (0.8.0); named here so
+    # the receipt says exactly what disappeared.
+    deleted_sent_documents: list[str] = []
     error: str | None = (
         None  # "invalid_input" | "not_found" | "corrupt" | "write_error"
     )
@@ -1235,9 +1240,17 @@ def delete_job(id: str | None = None, url: str | None = None) -> DeleteJobResult
                 ).rowcount
                 > 0
             )
+            deleted_sent = [
+                r["filename"]
+                for r in conn.execute(
+                    "SELECT filename FROM sent_documents WHERE job_id = ? ORDER BY sent_on",
+                    (job_id,),
+                )
+            ]
             conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
 
             return DeleteJobResult(
+                deleted_sent_documents=deleted_sent,
                 success=True,
                 id=job_id,
                 url=row["url"],
@@ -1378,6 +1391,7 @@ def get_job(
             ).fetchall()
             timeline = _timeline(conn, job.id)
             skills = job_skills(conn, job.id)
+            sent = sent_documents_for(conn, job.id)
             history = [
                 ScoreRecord(**dict(r))
                 for r in conn.execute(
@@ -1409,4 +1423,5 @@ def get_job(
         timeline=timeline,
         skills=skills,
         score_history=history,
+        sent_documents=sent,
     )

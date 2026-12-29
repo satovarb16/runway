@@ -5,7 +5,6 @@
       "description": "Whether Runway is set up, what it holds, and its settings. Returns setup.ready and setup.next_step ('save_resume', 'declare_countries' or null), the general resume's label and date, the declared countries, job counts by status, and settings.follow_up_after_days. Never returns resume or posting text.",
       "inputSchema": {
         "properties": {},
-        "title": "runway_statusArguments",
         "type": "object"
       }
     },
@@ -15,11 +14,9 @@
       "inputSchema": {
         "properties": {
           "title": {
-            "title": "Title",
             "type": "string"
           },
           "company": {
-            "title": "Company",
             "type": "string"
           },
           "country": {
@@ -33,32 +30,21 @@
                 },
                 "type": "array"
               }
-            ],
-            "title": "Country"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Url"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "custom_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Custom Title"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -66,7 +52,6 @@
           "company",
           "country"
         ],
-        "title": "analyze_jobArguments",
         "type": "object"
       }
     },
@@ -76,100 +61,62 @@
       "inputSchema": {
         "properties": {
           "title": {
-            "title": "Title",
             "type": "string"
           },
           "company": {
-            "title": "Company",
             "type": "string"
           },
           "country": {
-            "title": "Country",
             "type": "string"
           },
           "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Id"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Url"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "custom_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Custom Title"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "jd_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Jd Text"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Score"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "recommendation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Recommendation"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Notes"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "matched_skills": {
             "anyOf": [
@@ -183,8 +130,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Matched Skills"
+            "default": null
           },
           "missing_skills": {
             "anyOf": [
@@ -198,8 +144,7 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Missing Skills"
+            "default": null
           },
           "required_missing": {
             "anyOf": [
@@ -213,20 +158,14 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Required Missing"
+            "default": null
           },
           "scored_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Scored By"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -234,7 +173,6 @@
           "company",
           "country"
         ],
-        "title": "save_job_analysisArguments",
         "type": "object"
       }
     },
@@ -244,48 +182,31 @@
       "inputSchema": {
         "properties": {
           "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Id"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Url"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "custom_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Custom Title"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "include_description": {
             "default": false,
-            "title": "Include Description",
             "type": "boolean"
           }
         },
-        "title": "get_jobArguments",
         "type": "object"
       }
     },
@@ -295,16 +216,11 @@
       "inputSchema": {
         "properties": {
           "since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Since"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "anyOf": [
@@ -321,146 +237,91 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Status"
+            "default": null
           },
           "min_score": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Min Score"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "company": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Company"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": 50,
-            "title": "Limit"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "sort_by": {
             "default": "analyzed_at",
-            "title": "Sort By",
             "type": "string"
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Title"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "query": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Query"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "applied_since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Applied Since"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "applied_before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Applied Before"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "active_since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Active Since"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "stale_for_days": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Stale For Days"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "offset": {
             "default": 0,
-            "title": "Offset",
             "type": "integer"
           },
           "fields": {
             "default": "compact",
-            "title": "Fields",
             "type": "string"
           },
           "has_applied": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Has Applied"
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
-        "title": "list_jobsArguments",
         "type": "object"
       }
     },
@@ -470,62 +331,40 @@
       "inputSchema": {
         "properties": {
           "status": {
-            "title": "Status",
             "type": "string"
           },
           "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Id"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Url"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Notes"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "occurred_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Occurred At"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "status"
         ],
-        "title": "set_application_statusArguments",
         "type": "object"
       }
     },
@@ -535,77 +374,60 @@
       "inputSchema": {
         "properties": {
           "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Id"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Url"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "title": "delete_jobArguments",
         "type": "object"
       }
     },
     {
       "name": "save_resume_version",
-      "description": "Save resume text as a new version; versions are never changed or deleted. The first version has parent_id null and becomes the general resume. Later versions need parent_id. Without job_id the version becomes the new general resume (and clears any pin). With job_id (from save_job_analysis, saved first) it is tailored for that job. Never add a skill the user hasn't confirmed.",
+      "description": "Save resume text as a new version; versions are never changed or deleted. The first version has parent_id null and becomes the general resume. Later versions need parent_id. Without job_id the version becomes the new general resume (and clears any pin). With job_id (from save_job_analysis, saved first) it is tailored for that job. source_path (absolute) keeps a copy of the original PDF or Word file the text came from. Never add a skill the user hasn't confirmed.",
       "inputSchema": {
         "properties": {
           "content": {
-            "title": "Content",
             "type": "string"
           },
           "label": {
-            "title": "Label",
             "type": "string"
           },
           "parent_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Parent Id"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Job Id"
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_path": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "content",
           "label"
         ],
-        "title": "save_resume_versionArguments",
         "type": "object"
       }
     },
@@ -615,14 +437,12 @@
       "inputSchema": {
         "properties": {
           "id": {
-            "title": "Id",
             "type": "string"
           }
         },
         "required": [
           "id"
         ],
-        "title": "get_resume_versionArguments",
         "type": "object"
       }
     },
@@ -632,31 +452,20 @@
       "inputSchema": {
         "properties": {
           "job_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Job Id"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Limit"
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
-        "title": "list_resume_versionsArguments",
         "type": "object"
       }
     },
@@ -666,21 +475,15 @@
       "inputSchema": {
         "properties": {
           "id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Id"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "id"
         ],
-        "title": "set_general_resumeArguments",
         "type": "object"
       }
     },
@@ -693,19 +496,16 @@
             "items": {
               "type": "string"
             },
-            "title": "Countries",
             "type": "array"
           },
           "mode": {
             "default": "replace",
-            "title": "Mode",
             "type": "string"
           }
         },
         "required": [
           "countries"
         ],
-        "title": "set_work_authorizationArguments",
         "type": "object"
       }
     },
@@ -714,7 +514,117 @@
       "description": "How the search is going: jobs by status, applications per week (last 8), interview rate, median days from applying to a first reply, and applications past the follow-up window (follow_up or possibly_ghosted). small_sample=true means under 5 applications: say the rates are early.",
       "inputSchema": {
         "properties": {},
-        "title": "job_statsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "record_sent_document",
+      "description": "Keep a copy of the file the user sent for a job: the local file at `path` (absolute, up to 10 MB) is stored with its checksum, and its text for .md, .txt and .docx. Pass resume_version_id it came from and sent_on (YYYY-MM-DD).",
+      "inputSchema": {
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "resume_version_id": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_on": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "job_id",
+          "path"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_sent_document",
+      "description": "A file recorded as sent (ids are in get_job's sent_documents): its details and text for .md, .txt and .docx. For a PDF text is null: export_file it and read it.",
+      "inputSchema": {
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "export_file",
+      "description": "Write a stored original to a new file at `path` (absolute; never overwrites): sent_document_id (get_job lists them) or resume_version_id (the CV file it was saved from). Read the new file to show it.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "sent_document_id": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resume_version_id": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "export_data",
+      "description": "Write all of Runway's data to a new file at `path` (absolute; never overwrites). format: json (full backup with files; import_data restores it), csv (one row per job, for a spreadsheet) or markdown (a readable report).",
+      "inputSchema": {
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "path"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "name": "import_data",
+      "description": "Restore a json export (from export_data) into an EMPTY database, e.g. on a new computer. Refuses a database that already has data, or an export from a newer Runway. All or nothing.",
+      "inputSchema": {
+        "properties": {
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
         "type": "object"
       }
     },
@@ -724,16 +634,11 @@
       "inputSchema": {
         "properties": {
           "since": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Since"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "anyOf": [
@@ -750,45 +655,31 @@
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Status"
+            "default": null
           },
           "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Title"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "has_applied": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Has Applied"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "group_by": {
             "default": "none",
-            "title": "Group By",
             "type": "string"
           },
           "limit": {
             "default": 10,
-            "title": "Limit",
             "type": "integer"
           }
         },
-        "title": "skill_gapsArguments",
         "type": "object"
       }
     },
@@ -797,7 +688,6 @@
       "description": "The countries the user has declared they may legally work in, as they wrote them. declared=false means never declared.",
       "inputSchema": {
         "properties": {},
-        "title": "get_work_authorizationArguments",
         "type": "object"
       }
     },
@@ -807,19 +697,13 @@
       "inputSchema": {
         "properties": {
           "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
             "default": null,
-            "title": "Path"
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "title": "show_dashboardArguments",
         "type": "object"
       }
     }

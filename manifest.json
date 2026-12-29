@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "runway",
   "display_name": "Runway",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A memory for your job hunt: which jobs you applied to, what state each is in, and which resume version you sent — plus a live work-authorization warning.",
   "long_description": "Runway remembers your job hunt so you don't have to. Paste a job description into the conversation — the server never fetches it — and Claude extracts the title, company, and country; Runway persists the record, your application status across 7 states, and every tailored resume version you send, linked to the job it was written for.\n\n**The headline query:** \"did I apply to Datadog?\" → `list_jobs(company=\"Datadog\")` → \"yes, and here's the exact resume you sent\" (`get_job` → linked resume versions → `get_resume_version`).\n\n**What it does in one call (`analyze_job`):**\n- Loads your general resume text so Claude can score the fit against the pasted posting (0–100)\n- Compares the job's country against the countries you've declared you may legally work in, and warns on a mismatch — computed live, never cached\n- Returns a scoring rubric Claude applies to produce an `APPLY / CONSIDER / SKIP` recommendation\n\n**Setup:** Tell Claude to save your resume (`save_resume_version`) and declare where you may legally work (`set_work_authorization`) — both are one-time steps before the first `analyze_job` call.\n\n**Storage:** A single local SQLite database. Upgrading from a pre-0.3.0 install migrates your existing `jobs.json`/`resumes.json` automatically and backs up the originals — no action needed.\n\n**How it works:** The tools persist and shape data; Claude drafts and tailors your resume text, scores the fit, and decides what to save. No MCP sampling is used, so it works on any host.",
   "author": {
@@ -30,7 +30,7 @@
       "command": "uvx",
       "args": [
         "--from",
-        "runway-mcp==0.7.0",
+        "runway-mcp==0.8.0",
         "runway-mcp"
       ],
       "env": {
@@ -103,6 +103,26 @@
     {
       "name": "skill_gaps",
       "description": "Which skills your saved jobs most often found missing from your resume, overall, by outcome or by month."
+    },
+    {
+      "name": "record_sent_document",
+      "description": "Keep a copy of the exact file you sent for a job (PDF, Word or text), with its checksum."
+    },
+    {
+      "name": "export_file",
+      "description": "Write a stored file (one you sent, or your original CV file) back out to a new file."
+    },
+    {
+      "name": "export_data",
+      "description": "Export everything to a new file: a full JSON backup, a CSV spreadsheet of your jobs, or a Markdown report."
+    },
+    {
+      "name": "import_data",
+      "description": "Restore a JSON backup into an empty database, for a new computer or a fresh start."
+    },
+    {
+      "name": "get_sent_document",
+      "description": "Read a file you recorded as sent: its details and, for Word and text files, its text."
     }
   ],
   "compatibility": {

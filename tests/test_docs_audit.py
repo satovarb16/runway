@@ -49,6 +49,8 @@ from tools.resumes import (
     set_general_resume,
 )
 from tools.status import runway_status
+from tools.backup import export_data, import_data
+from tools.files import export_file, get_sent_document, record_sent_document
 from tools.skills import skill_gaps
 from tools.stats import job_stats, show_dashboard
 from tools.work_auth import get_work_authorization, set_work_authorization
@@ -88,6 +90,11 @@ _REGISTERED_TOOL_FUNCTIONS = {
     "runway_status": runway_status,
     "job_stats": job_stats,
     "skill_gaps": skill_gaps,
+    "record_sent_document": record_sent_document,
+    "export_file": export_file,
+    "get_sent_document": get_sent_document,
+    "export_data": export_data,
+    "import_data": import_data,
     "show_dashboard": show_dashboard,
 }
 

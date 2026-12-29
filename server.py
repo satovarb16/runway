@@ -9,6 +9,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from tools.analyze import analyze_job
+from tools.backup import export_data, import_data
+from tools.files import export_file, get_sent_document, record_sent_document
 from tools.jobs_store import (
     delete_job,
     get_job,
@@ -144,7 +146,8 @@ _TOOLS = [
         "first version has parent_id null and becomes the general resume. Later "
         "versions need parent_id. Without job_id the version becomes the new general "
         "resume (and clears any pin). With job_id (from save_job_analysis, saved first) "
-        "it is tailored for that job. Never add a skill the user hasn't confirmed.",
+        "it is tailored for that job. source_path (absolute) keeps a copy of the original "
+        "PDF or Word file the text came from. Never add a skill the user hasn't confirmed.",
     ),
     (
         get_resume_version,
@@ -187,6 +190,45 @@ _TOOLS = [
         "means under 5 applications: say the rates are early.",
     ),
     (
+        record_sent_document,
+        "Record the file sent",
+        _WRITE_IDEMPOTENT,
+        "Keep a copy of the file the user sent for a job: the local file at `path` "
+        "(absolute, up to 10 MB) is stored with its checksum, and its text for .md, .txt "
+        "and .docx. Pass resume_version_id it came from and sent_on (YYYY-MM-DD).",
+    ),
+    (
+        get_sent_document,
+        "Read a sent file",
+        _READ,
+        "A file recorded as sent (ids are in get_job's sent_documents): its details and "
+        "text for .md, .txt and .docx. For a PDF text is null: export_file it and read it.",
+    ),
+    (
+        export_file,
+        "Write a stored file out",
+        _WRITE_IDEMPOTENT,
+        "Write a stored original to a new file at `path` (absolute; never overwrites): "
+        "sent_document_id (get_job lists them) or resume_version_id (the CV file it was "
+        "saved from). Read the new file to show it.",
+    ),
+    (
+        export_data,
+        "Export everything",
+        _WRITE_IDEMPOTENT,
+        "Write all of Runway's data to a new file at `path` (absolute; never overwrites). "
+        "format: json (full backup with files; import_data restores it), csv (one row per "
+        "job, for a spreadsheet) or markdown (a readable report).",
+    ),
+    (
+        import_data,
+        "Restore a backup",
+        _WRITE,
+        "Restore a json export (from export_data) into an EMPTY database, e.g. on a new "
+        "computer. Refuses a database that already has data, or an export from a newer "
+        "Runway. All or nothing.",
+    ),
+    (
         skill_gaps,
         "Skills most often missing",
         _READ,
@@ -208,6 +250,25 @@ _TOOLS = [
 for fn, title, annotations, description in _TOOLS:
     mcp.tool(title=title, description=description, annotations=annotations)(fn)
 
+
+def _slim(schema: dict) -> dict:
+    """The same input schema, said shorter: every session pays for every tool's.
+
+    Drops the auto-generated `title` that repeats each parameter's name, and
+    writes "a string or null" as `type: [string, null]` instead of an anyOf.
+    Validation is unaffected: FastMCP validates against the function's own
+    signature, not this published copy.
+    """
+    schema.pop("title", None)
+    for prop in schema.get("properties", {}).values():
+        prop.pop("title", None)
+        options = prop.get("anyOf")
+        if options and all(set(o) == {"type"} for o in options):
+            prop.pop("anyOf")
+            prop["type"] = [o["type"] for o in options]
+    return schema
+
+
 # The dashboard is also an MCP App: hosts that support MCP Apps (Claude Desktop)
 # render ui://runway/dashboard inside the chat with this tool's result. Everywhere
 # else the result is text and the HTML file it writes.
@@ -222,6 +283,10 @@ mcp.tool(
     annotations=_WRITE_IDEMPOTENT,
     meta={"ui": {"resourceUri": DASHBOARD_URI}},
 )(show_dashboard)
+
+
+for _tool in mcp._tool_manager.list_tools():
+    _slim(_tool.parameters)
 
 
 @mcp.resource(

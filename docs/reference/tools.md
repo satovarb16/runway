@@ -21,6 +21,11 @@ and country matching work, is in [How it works](../how-it-works.md).
 | `list_resume_versions` | Working — lists saved resume versions, newest first |
 | `set_work_authorization` | Working — declares the countries you may legally work in, or adds or removes one |
 | `get_work_authorization` | Working — reads back the countries you declared |
+| `record_sent_document` | Working — keeps a copy of the exact file you sent for a job |
+| `get_sent_document` | Working — reads a sent file's text (Word, Markdown, plain text) |
+| `export_file` | Working — writes a stored file back out |
+| `export_data` | Working — a full JSON backup, a CSV of your jobs, or a Markdown report |
+| `import_data` | Working — restores a JSON backup into an empty database |
 | `skill_gaps` | Working — the skills your saved jobs most often found missing, overall, by outcome or by month |
 | `job_stats` | Working — counts, weekly applications, interview rate, time to reply, what's overdue |
 | `show_dashboard` | Working — shows those numbers as a page: in the chat in Claude Desktop, and as an offline HTML file |
@@ -112,7 +117,7 @@ score history, so re-scoring never overwrites the earlier score.
 Retrieves one job by exactly one of `id`, `url`, or `custom_title`, with its dated `timeline`
 (oldest first), its `skills` (`matched`, and `missing` with `required`), and its
 `score_history` (every score, with `scored_by` and `rubric_version`; `null` means unknown,
-from before 0.7.0). `has_description` is always
+from before 0.7.0), and `sent_documents` (the files recorded as sent, without their bytes). `has_description` is always
 present so you can tell a description exists without paying to load it; pass
 `include_description=True` to get the full pasted text back in `description`. Also returns the
 linked resume version **summaries** (no content) — this is the headline query: "did I apply to
@@ -196,7 +201,7 @@ There is **no confirmation flag and no undo**. The result is a receipt — it na
 every resume version that was unlinked, so you can see exactly what disappeared. Returns
 `error="invalid_input"` when neither key is given, `error="not_found"` for an unknown id/url.
 
-### `save_resume_version(content: str, label: str, parent_id: str | None = None, job_id: str | None = None) -> SaveResumeVersionResult`
+### `save_resume_version(content: str, label: str, parent_id: str | None = None, job_id: str | None = None, source_path: str | None = None) -> SaveResumeVersionResult`
 
 Saves a new resume version as raw text. **Append-only** — no version is ever mutated or
 deleted (enforced by the database, not just application discipline), so your history is always
@@ -212,6 +217,12 @@ intact. The store enforces a single-root tree:
 Returns `error="invalid_parent"` (empty store expects `parent_id=None`, non-empty store
 requires it) or `error="parent_not_found"` (unknown `parent_id`) on failure — no version is
 written in either case.
+
+**The original file (0.8.0).** `source_path` is the absolute path of the PDF, Word or text file
+the content was read from. A copy (name, size, sha256, bytes) is stored with the version and,
+like the version, never changes or goes away. `content` is still the text that's stored and
+scored: Claude reads the file and passes its text. `get_resume_version` names the original in
+`source_file`, and `export_file` writes it back out.
 
 ### `get_resume_version(id: str) -> GetResumeVersionResult`
 
@@ -254,6 +265,46 @@ immediately rather than causing a silent false warning later.
 Read-only. The countries you've declared, as you wrote them and as matched, with the date of
 the last change. `declared=false` means you never declared any (so `analyze_job` would
 refuse); `declared=true` with an empty list means "authorized nowhere".
+
+### `record_sent_document(job_id: str, path: str, resume_version_id: str | None = None, sent_on: str | None = None) -> RecordSentDocumentResult`
+
+Keeps a copy of the file you actually sent for a job: the local file at `path` (absolute, up to
+10 MB) is stored with its name, size, sha256 and bytes, plus its text for `.md`, `.txt` and
+`.docx` (read with the standard library; a PDF keeps its bytes and checksum, and Claude reads
+its text when needed). `resume_version_id` links the version it was made from; `sent_on`
+(`YYYY-MM-DD`, default today) is when it went out. Recording the same file for the same job
+again returns the first record (`already_recorded`). `get_job` lists a job's sent files; they're
+deleted with the job, and `delete_job`'s receipt names them.
+
+### `get_sent_document(id: str) -> GetSentDocumentResult`
+
+Read-only. A sent file's details and the text stored when it was recorded: there for `.md`,
+`.txt` and `.docx`, `null` for a PDF. Claude Code's file reader can't open Word files, so this
+is how Claude reads one; for a PDF, `export_file` writes it out and Claude reads that.
+
+### `export_file(path: str, sent_document_id: str | None = None, resume_version_id: str | None = None) -> ExportFileResult`
+
+Writes a stored original back out to a new file at `path`: a sent file (`sent_document_id`) or
+the CV file a resume version was saved from (`resume_version_id`). The path must be absolute
+and must not exist; nothing is ever overwritten. This is how "show me the file I sent Lumen"
+works: Claude exports it, then reads it.
+
+### `export_data(format: str, path: str) -> ExportResult`
+
+Writes everything to a new file at `path` (absolute; never overwrites). `format`:
+
+| Format | What you get |
+|---|---|
+| `json` | The full backup: every table, row for row, with stored files as base64. `import_data` restores it exactly. |
+| `csv` | One row per job: company, title, status, score, dates, missing skills, what was sent. Opens in any spreadsheet. |
+| `markdown` | A readable report: countries, each job with its timeline and gaps, every resume version. |
+
+### `import_data(path: str) -> ImportResult`
+
+Restores a `json` export into an **empty** database, for a new computer or a fresh start.
+Refuses a database that already has jobs, resume versions or countries (merging two histories
+isn't something to guess at), and an export from a newer Runway. Everything is restored in one
+transaction: all of it, or nothing.
 
 ### `skill_gaps(since=None, status=None, title=None, has_applied=None, group_by="none", limit=10) -> SkillGapsResult`
 

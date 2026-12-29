@@ -1,6 +1,6 @@
 ---
 type: agent
-tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization, job_stats, skill_gaps, get_work_authorization, show_dashboard]
+tools: [runway_status, analyze_job, save_job_analysis, get_job, list_jobs, set_application_status, delete_job, save_resume_version, get_resume_version, list_resume_versions, set_general_resume, set_work_authorization, job_stats, record_sent_document, get_sent_document, export_file, export_data, import_data, skill_gaps, get_work_authorization, show_dashboard]
 abort_when: Never. Return errors as the real server would.
 ---
 
@@ -31,6 +31,12 @@ Rules the real server follows:
   missing skills (none for jobs without skill data). save_job_analysis accepts
   matched_skills, missing_skills, required_missing and scored_by; get_job returns skills
   {matched, missing [{skill, required}]} and score_history.
+- record_sent_document(job_id, path, resume_version_id, sent_on) stores a copy of the file
+  and returns document {id, filename, size, sha256, sent_on, has_text}; get_job lists
+  sent_documents. export_file(path, sent_document_id | resume_version_id) writes a stored
+  file to a new path. export_data(format json|csv|markdown, path) writes a new file and
+  returns path and counts; import_data(path) restores a json export into an empty database
+  only (error "not_empty" otherwise).
 - set_general_resume pins a general (not tailored) version; null clears the pin.
 - analyze_job checks preconditions in order: no general resume -> error "no_resume";
   work authorization never declared -> error "no_work_authorization". On success it returns

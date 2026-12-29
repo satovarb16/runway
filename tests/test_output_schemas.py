@@ -106,6 +106,34 @@ async def _call_all(db_path: Path, ids: dict, out_dir: Path) -> dict[str, str | 
         ("set_work_authorization", {"countries": ["France"], "mode": "remove"}),
         ("job_stats", {}),
         ("show_dashboard", {"path": str(out_dir / "dash.html")}),
+        ("skill_gaps", {"group_by": "outcome"}),
+        (
+            "record_sent_document",
+            {
+                "job_id": ids["job"],
+                "path": ids["sent_file"],
+                "resume_version_id": ids["tailored"],
+            },
+        ),
+        ("record_sent_document", {"job_id": ids["job"], "path": "relative.pdf"}),
+        ("get_sent_document", {"id": "missing"}),
+        (
+            "save_resume_version",
+            {
+                "content": "cv v2",
+                "label": "General v2",
+                "parent_id": ids["general"],
+                "source_path": ids["sent_file"],
+            },
+        ),
+        ("get_resume_version", {"id": "latest"}),
+        (
+            "export_file",
+            {"path": str(out_dir / "copy.pdf"), "resume_version_id": ids["general"]},
+        ),
+        ("export_data", {"format": "json", "path": str(out_dir / "backup.json")}),
+        ("export_data", {"format": "csv", "path": str(out_dir / "jobs.csv")}),
+        ("import_data", {"path": str(out_dir / "backup.json")}),
         ("delete_job", {"id": ids["job"]}),
     ]
     problems: dict[str, str | None] = {}
@@ -128,6 +156,9 @@ async def _call_all(db_path: Path, ids: dict, out_dir: Path) -> dict[str, str | 
 def test_every_tool_result_passes_client_side_schema_validation(tmp_path):
     db_path = tmp_path / "runway.db"
     ids = _seed(db_path)
+    sent = tmp_path / "sent.pdf"
+    sent.write_bytes(b"%PDF sent")
+    ids["sent_file"] = str(sent)
     problems = asyncio.run(_call_all(db_path, ids, tmp_path))
     failing = {call: why for call, why in problems.items() if why}
     assert not failing, failing
