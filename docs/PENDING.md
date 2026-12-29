@@ -20,15 +20,14 @@ upload, CI on `master`, a fresh plugin install). Real-server evals run on every 
 
 ## Checks that need a person
 
-- [ ] **GitHub repo description and topics** (`CLAUDE.md`: nothing diffs these). The current
-  description is still accurate: "A memory for your job hunt: which jobs you applied to,
-  what state each is in, and which resume version you sent — plus a live
-  work-authorization warning." Optionally add a `claude-code-skills` topic now that the
-  plugin ships skills. Editing them needs repository settings access.
-- [ ] **Plugin icon.** `claude plugin validate plugins/runway` warns `ICON_MISSING`. It
-  matters only for a developer-portal listing, and the icon is taken only the first time
-  the plugin is submitted there, so add `.claude-plugin/icon.png` (512–2048 px, square)
-  before any submission.
+- [ ] **GitHub repo description and topics** (repo page → the gear next to "About"). Paste
+  this description, the same text the plugin, marketplace and Desktop manifest now use (a
+  test keeps those three equal; the GitHub copy is the one that can drift):
+
+  > A memory for your job hunt in Claude: what you applied to and when, the exact resume you sent, what to follow up on, and which missing skills keep costing you jobs. Local and private.
+
+  Topics to add to the current ten: `claude-code-skills`, `claude-desktop`, `mcp-apps`,
+  `job-tracker`.
 - [ ] **Claude Desktop check.** Install the latest `.mcpb` (from the newest release) in
   Claude Desktop with a real database: the two settings appear, and "show my dashboard" draws it in the
   conversation. The handshake is tested against the official client in a browser

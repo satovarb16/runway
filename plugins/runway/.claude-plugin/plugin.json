@@ -1,6 +1,6 @@
 {
   "name": "runway",
-  "description": "A memory for your job hunt: which jobs you applied to, what state each is in, and which resume version you sent \u2014 plus a live work-authorization warning.",
+  "description": "A memory for your job hunt in Claude: what you applied to and when, the exact resume you sent, what to follow up on, and which missing skills keep costing you jobs. Local and private.",
   "version": "0.8.0",
   "author": {
     "name": "satovarb"
