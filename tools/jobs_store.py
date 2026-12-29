@@ -64,7 +64,11 @@ class StoredJob(BaseModel):
     title: str
     company: str
     country: str | None = None  # Claude-extracted free text; NULL for migrated rows
-    analyzed_at: str  # ISO-8601, server-stamped by save_job_analysis
+    # ISO-8601, server-stamped by save_job_analysis, so always stored. Optional
+    # in the published schema because compact list_jobs rows leave it out, and
+    # MCP clients validate every result against that schema (0.6.0 shipped it
+    # required, and every default list_jobs call failed in Claude Code).
+    analyzed_at: str | None = None
     status: ApplicationStatus = ApplicationStatus.NOT_APPLIED
     score: int | None = None
     recommendation: str | None = None
@@ -754,6 +758,7 @@ def list_jobs(
     stale_for_days: int | None = None,
     offset: int = 0,
     fields: str = "compact",
+    has_applied: bool | None = None,
 ) -> ListJobsResult:
     """Return stored job records with optional filtering, sorting, and paging.
 
@@ -786,6 +791,9 @@ def list_jobs(
         active_since: Jobs with any event on or after this date.
         stale_for_days: Jobs still `applied` or `interviewing` whose latest
                    event is at least this many days ago.
+        has_applied: True for jobs applied to at some point (whatever their
+                   status now: interviewing, rejected...), False for jobs never
+                   applied to. "Which X did I apply to?" is has_applied=True.
         offset:    Rows to skip, for the next page.
         fields:    "compact" (default) or "full" (adds notes, status_notes,
                    country, analyzed_at).
@@ -895,6 +903,11 @@ def list_jobs(
             )
         where_clauses.append(clause)
         params.append(day)
+
+    if has_applied is not None:
+        where_clauses.append(
+            "applied_at IS NOT NULL" if has_applied else "applied_at IS NULL"
+        )
 
     if stale_for_days is not None:
         if stale_for_days < 1:

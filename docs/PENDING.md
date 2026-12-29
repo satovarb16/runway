@@ -51,6 +51,21 @@ changes pass (`plugins/runway/evals/README.md`).
   authorization you can read and change (and `region`), `list_jobs` at real size, one record
   per posting, `job_stats` and the dashboard (in the chat in Claude Desktop), and the `.mcpb`.
 
+## Release 0.6.1 (ready)
+
+A bug-fix release. In 0.6.0 the default `list_jobs` call failed in every real Claude Code
+session ("Output validation error: 'analyzed_at' is a required property"); Claude recovered
+by re-asking for full rows, so nothing broke visibly, but every list cost far more than it
+should. Found by the new real-server evals. Also: `has_applied` on `list_jobs`, a leaner
+review skill, and a tailoring order that saves one version instead of a draft plus a fix.
+
+Release it the same way as 0.6.0, from the head of `claude/sharp-hypatia-co6sdn` once the
+PR for it is open and green:
+
+- [ ] **Publish** on GitHub: Releases → Draft a new release → tag `v0.6.1` → Target: the
+  branch → Publish. Wait for `publish` and `desktop-extension` to go green.
+- [ ] **Merge the PR** into `master` only after PyPI has 0.6.1.
+
 ## Skipped on purpose
 
 - **0.4.1 and 0.5.0 are never published separately.** 0.6.0 contains both. Nothing to do.

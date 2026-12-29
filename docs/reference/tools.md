@@ -111,7 +111,7 @@ Because `custom_title` isn't unique, matching more than one job returns `error="
 naming every matching id, rather than silently picking one. Unknown id/url/custom_title →
 `error="not_found"`.
 
-### `list_jobs(since=None, status=None, min_score=None, company=None, limit=50, sort_by="analyzed_at", title=None, query=None, applied_since=None, applied_before=None, active_since=None, stale_for_days=None, offset=0, fields="compact") -> ListJobsResult`
+### `list_jobs(since=None, status=None, min_score=None, company=None, limit=50, sort_by="analyzed_at", title=None, query=None, applied_since=None, applied_before=None, active_since=None, stale_for_days=None, offset=0, fields="compact", has_applied=None) -> ListJobsResult`
 
 Lists stored jobs, filtered → sorted → paged. Built to stay small however many jobs you
 save: 50 compact rows a page (id, url or custom_title, title, company, status, score,
@@ -127,6 +127,7 @@ Filters, all combinable:
 | `company`, `title` | case-insensitive substring; "did I apply to Acme?" |
 | `query` | one search across title, company, `custom_title` and the analysis notes |
 | `status` | one status or a list, so "what's in progress" is one call |
+| `has_applied` | `true`: applied at some point, whatever the status now; `false`: never applied |
 | `min_score` | score at least this |
 | `since` | saved on or after this date |
 | `applied_since`, `applied_before` | applied in a date range (by `applied_at`) |
