@@ -1,0 +1,39 @@
+# Real-server evals
+
+`plugins/runway/evals/` measures how Claude *talks* to Runway, against a stand-in server.
+This folder measures what actually ends up in your database: each case starts headless
+Claude with the plugin's skills and the **local** Runway server (this checkout, not the
+PyPI release), pointed at a fresh database seeded for that case. After the run it checks:
+
+1. **the database**, through Runway's own functions (the memory is the product);
+2. the **tool calls** Claude made;
+3. the **reply**, leniently (names that must appear, not wording).
+
+```bash
+uv run --extra dev python -m real_evals.run                 # all cases, 2 at a time
+uv run --extra dev python -m real_evals.run --case 's3*'    # some cases
+uv run --extra dev python -m real_evals.run -j 3 --model haiku
+```
+
+Every case is a real Claude session on your credential (about $0.15 each, $2 for all 13 on
+the default model), so it isn't part of CI. Run it before a release and record the result in
+the table below. Results are written to `real_evals/results/` (gitignored).
+
+`tests/test_real_eval_cases.py` runs in CI for free: it seeds every case and checks that a
+Claude that does nothing fails it, so no case can pass vacuously.
+
+**Adding a case:** a seed function built from `seed.py` helpers, a prompt, and checks in
+`cases.py`. Prefer a database check to a tool-call check, and a tool-call check to a reply
+check.
+
+**Why not `claude plugin eval` with real servers?** It starts the plugin's own server, which
+is pinned to the PyPI release, so it can't test unreleased code, and its setup scripts were
+not usable from this setup in Dec 2026. Starting the server ourselves also lets each case
+own its database.
+
+## Results
+
+| Date | Code | Model | Passed | Cost | Notes |
+|---|---|---|---|---|---|
+| 2026-12-29 | 0.6.0 | default | 13/13 | $2.17 | First run. Found that the default `list_jobs` call failed schema validation in every real session (Claude recovered by re-asking with `fields="full"`); 10 such re-fetches. |
+| 2026-12-29 | 0.6.1 | default | 13/13 | $2.04 | After the fix, `has_applied`, and the leaner review skill: tool calls 73 → 60, full re-fetches 10 → 1. s2 re-run with the strict "exactly one tailored version" check: passes once the cloud-only `SendUserFile` tool is hidden, as it is for users. |

@@ -21,9 +21,11 @@ Where things are: the user guide is the [README](README.md); the technical docs 
 [how it works](docs/how-it-works.md).
 
 Tests: `pytest -m contract` (fast output-shape tests), `pytest -m integration` (server
-registration), `pytest` (everything). How Claude *uses* Runway is measured by the plugin eval
-suite, [`plugins/runway/evals`](plugins/runway/evals/README.md); it runs real Claude sessions,
-so it costs money and isn't part of CI.
+registration), `pytest` (everything). How Claude *uses* Runway is measured two ways, both with real Claude sessions (so they cost
+money and aren't part of CI): the plugin eval suite,
+[`plugins/runway/evals`](plugins/runway/evals/README.md), against a stand-in server, and the
+[real-server evals](real_evals/README.md), which run this checkout's server on a seeded
+database and check what ends up in it. Run the real-server ones before a release.
 
 ## Before you open a PR
 

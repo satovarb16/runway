@@ -41,3 +41,4 @@ uv.lock
 # Eval run output (reports, recordings)
 plugins/runway/evals/results/
 plugins/runway/evals/**/mocks/.replay/
+real_evals/results/
