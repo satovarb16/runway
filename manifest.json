@@ -14,6 +14,7 @@
     "url": "https://github.com/satovarb16/runway"
   },
   "support": "https://github.com/satovarb16/runway/issues",
+  "icon": "icon.png",
   "license": "MIT",
   "keywords": [
     "jobs",

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b93f0"/><stop offset="1" stop-color="#1d63c4"/>
+    </linearGradient>
+    <linearGradient id="strip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="1"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <!-- the runway, in perspective -->
+  <path d="M452 196 L572 196 L812 868 L212 868 Z" fill="url(#strip)"/>
+  <!-- centre line: dashes that shrink with distance -->
+  <g fill="#2a78db">
+    <path d="M500 816 L524 816 L530 868 L494 868 Z"/>
+    <path d="M503 690 L521 690 L525 746 L499 746 Z"/>
+    <path d="M505 580 L519 580 L522 626 L502 626 Z"/>
+    <path d="M507 486 L517 486 L519 522 L505 522 Z"/>
+    <path d="M508 408 L516 408 L517 436 L507 436 Z"/>
+    <path d="M509 344 L515 344 L516 364 L508 364 Z"/>
+  </g>
+</svg>
