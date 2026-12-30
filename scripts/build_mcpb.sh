@@ -15,6 +15,7 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
 cp "$root/manifest.json" "$root/server.py" "$root/LICENSE" "$stage/"
+cp "$root/plugins/runway/.claude-plugin/icon.png" "$stage/icon.png"
 mkdir -p "$root/dist"
 out="$root/dist/runway-$version.mcpb"
 

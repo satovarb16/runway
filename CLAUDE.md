@@ -47,7 +47,10 @@ No test can see these, and two of the three have already caused real incidents:
 - **`PYPI_PUBLISH_ENABLED`** repo variable gates the `publish` job. Unset means the upload
   is skipped silently — grey, not red.
 - **The GitHub repo description and topics.** The description advertised the project's
-  original purpose long after that purpose was gone, because nothing ever diffed it.
+  original purpose long after that purpose was gone, because nothing ever diffed it. The
+  three copies inside the repo (plugin, marketplace, Desktop manifest) are now tested to
+  match (`test_the_description_is_the_same_everywhere_in_the_repo`); the GitHub one must be
+  updated by hand to the same text.
 
 A failed upload does **not** burn the version: `invalid-publisher` fails at the OIDC token
 exchange, before anything is published. Delete the tag, fix, re-cut.

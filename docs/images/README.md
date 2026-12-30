@@ -7,3 +7,6 @@
 
 Re-render both after changing the dashboard template or the illustration, so the README never
 shows something the product doesn't do.
+- `icon.svg`: the source of the plugin icon. `plugins/runway/.claude-plugin/icon.png` is it
+  rendered at 1024×1024 (also used as the Claude Desktop extension's icon). Re-render both
+  together.

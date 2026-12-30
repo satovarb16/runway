@@ -519,3 +519,18 @@ def test_every_version_site_agrees_with_pyproject():
         f"README's install snippet does not pin {version} -- "
         "anyone copy-pasting it installs a different version"
     )
+
+
+def test_the_description_is_the_same_everywhere_in_the_repo():
+    """The plugin, the marketplace and the Desktop extension say the same thing.
+
+    The GitHub repo description is the fourth copy and lives outside the repo
+    (CLAUDE.md, "Config that lives outside the repo"): update it by hand to match.
+    """
+    plugin = json.loads(
+        (_ROOT / "plugins/runway/.claude-plugin/plugin.json").read_text()
+    )
+    market = json.loads((_ROOT / ".claude-plugin/marketplace.json").read_text())
+    manifest = json.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))
+    listed = next(p for p in market["plugins"] if p["name"] == "runway")
+    assert plugin["description"] == listed["description"] == manifest["description"]
